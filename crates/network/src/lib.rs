@@ -1,4 +1,5 @@
 use bytes::{Buf, BytesMut};
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -15,19 +16,24 @@ use windy_protocol::codec::{
 };
 use windy_protocol::error::ProtocolError;
 use windy_protocol::packets::{
-    build_minimal_registries, encode_clientbound_known_packs, encode_game_event, encode_keep_alive,
-    encode_login_disconnect, encode_login_success, encode_play_login, encode_player_position,
-    encode_pong_response, encode_set_compression, encode_status_response, HandshakePacket,
-    LoginStartPacket, NextState, StatusDescription, StatusPlayers, StatusResponsePayload,
-    StatusVersion,
+    build_minimal_registries, encode_chunk_batch_finished, encode_clientbound_known_packs,
+    encode_game_event, encode_keep_alive, encode_login_disconnect, encode_login_success,
+    encode_play_login, encode_player_position, encode_pong_response, encode_set_center_chunk,
+    encode_set_compression, encode_status_response, HandshakePacket, LoginStartPacket, NextState,
+    StatusDescription, StatusPlayers, StatusResponsePayload, StatusVersion,
 };
 use windy_protocol::ConnectionState;
+use windy_world::World;
 
 const MAX_PACKET_SIZE: usize = 2_097_152;
-const CLIENTBOUND_PLAY_LOGIN_ID: i32 = 0x30;
-const CLIENTBOUND_PLAY_POSITION_ID: i32 = 0x46;
+const CLIENTBOUND_PLAY_CHUNK_BATCH_FINISHED_ID: i32 = 0x0C;
+const CLIENTBOUND_PLAY_CHUNK_BATCH_START_ID: i32 = 0x0D;
 const CLIENTBOUND_PLAY_GAME_EVENT_ID: i32 = 0x26;
 const CLIENTBOUND_PLAY_KEEP_ALIVE_ID: i32 = 0x2B;
+const CLIENTBOUND_PLAY_CHUNK_DATA_ID: i32 = 0x2C;
+const CLIENTBOUND_PLAY_LOGIN_ID: i32 = 0x30;
+const CLIENTBOUND_PLAY_POSITION_ID: i32 = 0x46;
+const CLIENTBOUND_PLAY_SET_CENTER_CHUNK_ID: i32 = 0x5C;
 
 #[derive(Debug, Error)]
 pub enum NetworkError {
@@ -45,14 +51,20 @@ pub struct NetworkServer {
     config: Arc<ServerConfig>,
     online_count: Arc<AtomicUsize>,
     next_entity_id: Arc<AtomicI32>,
+    world: Arc<World>,
 }
 
 impl NetworkServer {
-    pub fn new(config: Arc<ServerConfig>, online_count: Arc<AtomicUsize>) -> Self {
+    pub fn new(
+        config: Arc<ServerConfig>,
+        online_count: Arc<AtomicUsize>,
+        world: Arc<World>,
+    ) -> Self {
         Self {
             config,
             online_count,
             next_entity_id: Arc::new(AtomicI32::new(1)),
+            world,
         }
     }
 
@@ -71,9 +83,10 @@ impl NetworkServer {
                         Ok((stream, peer_addr)) => {
                             let cfg = Arc::clone(&self.config);
                             let online = Arc::clone(&self.online_count);
+                            let world = Arc::clone(&self.world);
                             let entity_id = self.next_entity_id.fetch_add(1, Ordering::Relaxed);
                             tokio::spawn(async move {
-                                if let Err(err) = handle_connection(stream, peer_addr, cfg, online, entity_id).await {
+                                if let Err(err) = handle_connection(stream, peer_addr, cfg, online, world, entity_id).await {
                                     debug!("Session {} ended: {}", peer_addr, err);
                                 }
                             });
@@ -138,21 +151,104 @@ async fn send_packet(
     Ok(())
 }
 
+async fn stream_chunks_around(
+    stream: &mut TcpStream,
+    world: &World,
+    center_x: i32,
+    center_z: i32,
+    radius: i32,
+    sent_chunks: &mut HashSet<(i32, i32)>,
+    compression: Option<i32>,
+    payload_buf: &mut BytesMut,
+    write_buf: &mut BytesMut,
+) -> Result<(), NetworkError> {
+    let mut coords = Vec::new();
+    for dz in -radius..=radius {
+        for dx in -radius..=radius {
+            let cx = center_x + dx;
+            let cz = center_z + dz;
+            if !sent_chunks.contains(&(cx, cz)) {
+                coords.push((dx * dx + dz * dz, cx, cz));
+            }
+        }
+    }
+
+    if coords.is_empty() {
+        return Ok(());
+    }
+
+    coords.sort_by_key(|item| item.0);
+
+    payload_buf.clear();
+    encode_set_center_chunk(center_x, center_z, payload_buf);
+    send_packet(
+        stream,
+        CLIENTBOUND_PLAY_SET_CENTER_CHUNK_ID,
+        payload_buf,
+        compression,
+        write_buf,
+    )
+    .await?;
+
+    payload_buf.clear();
+    send_packet(
+        stream,
+        CLIENTBOUND_PLAY_CHUNK_BATCH_START_ID,
+        payload_buf,
+        compression,
+        write_buf,
+    )
+    .await?;
+
+    let mut batch_count = 0i32;
+    for (_, cx, cz) in coords {
+        let chunk = world.get_or_generate_chunk(cx, cz);
+        payload_buf.clear();
+        chunk.encode_chunk_and_light_packet(payload_buf);
+        send_packet(
+            stream,
+            CLIENTBOUND_PLAY_CHUNK_DATA_ID,
+            payload_buf,
+            compression,
+            write_buf,
+        )
+        .await?;
+        sent_chunks.insert((cx, cz));
+        batch_count += 1;
+    }
+
+    payload_buf.clear();
+    encode_chunk_batch_finished(batch_count, payload_buf);
+    send_packet(
+        stream,
+        CLIENTBOUND_PLAY_CHUNK_BATCH_FINISHED_ID,
+        payload_buf,
+        compression,
+        write_buf,
+    )
+    .await?;
+
+    Ok(())
+}
+
 async fn handle_connection(
     mut stream: TcpStream,
     peer_addr: SocketAddr,
     config: Arc<ServerConfig>,
     online_count: Arc<AtomicUsize>,
+    world: Arc<World>,
     entity_id: i32,
 ) -> Result<(), NetworkError> {
     stream.set_nodelay(true)?;
     let mut read_buf = BytesMut::with_capacity(config.network.read_buffer_size);
-    let mut write_buf = BytesMut::with_capacity(4096);
-    let mut payload_buf = BytesMut::with_capacity(2048);
+    let mut write_buf = BytesMut::with_capacity(65536);
+    let mut payload_buf = BytesMut::with_capacity(65536);
     let mut state = ConnectionState::Handshaking;
     let mut compression: Option<i32> = None;
     let mut profile: Option<GameProfile> = None;
     let mut tracker = SessionTracker::new(Arc::clone(&online_count));
+    let mut sent_chunks: HashSet<(i32, i32)> = HashSet::new();
+    let mut last_chunk_pos: (i32, i32) = (0, 0);
     let mut keep_alive_interval = tokio::time::interval(Duration::from_secs(15));
     keep_alive_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
@@ -294,16 +390,28 @@ async fn handle_connection(
                             );
                         }
 
+                        let view_dist = config.gameplay.view_distance as i32;
                         payload_buf.clear();
                         encode_play_login(
                             entity_id,
-                            config.gameplay.view_distance as i32,
+                            view_dist,
                             config.gameplay.simulation_distance as i32,
                             &mut payload_buf,
                         );
                         send_packet(
                             &mut stream,
                             CLIENTBOUND_PLAY_LOGIN_ID,
+                            &payload_buf,
+                            compression,
+                            &mut write_buf,
+                        )
+                        .await?;
+
+                        payload_buf.clear();
+                        encode_player_position(1, 8.5, -59.0, 8.5, 0.0, 0.0, &mut payload_buf);
+                        send_packet(
+                            &mut stream,
+                            CLIENTBOUND_PLAY_POSITION_ID,
                             &payload_buf,
                             compression,
                             &mut write_buf,
@@ -321,13 +429,16 @@ async fn handle_connection(
                         )
                         .await?;
 
-                        payload_buf.clear();
-                        encode_player_position(1, 0.0, 64.0, 0.0, 0.0, 0.0, &mut payload_buf);
-                        send_packet(
+                        let spawn_radius = view_dist.min(6);
+                        stream_chunks_around(
                             &mut stream,
-                            CLIENTBOUND_PLAY_POSITION_ID,
-                            &payload_buf,
+                            &world,
+                            0,
+                            0,
+                            spawn_radius,
+                            &mut sent_chunks,
                             compression,
+                            &mut payload_buf,
                             &mut write_buf,
                         )
                         .await?;
@@ -338,13 +449,42 @@ async fn handle_connection(
                         debug!("Ignoring configuration packet {:#04x}", packet_id);
                     }
                 },
-                ConnectionState::Play => {
-                    debug!(
-                        "Play packet {:#04x} ({} bytes)",
-                        packet_id,
-                        packet_data.len()
-                    );
-                }
+                ConnectionState::Play => match packet_id {
+                    0x1E | 0x1F => {
+                        if let (Ok(x), Ok(_y), Ok(z)) = (
+                            packet_data.read_f64_be(),
+                            packet_data.read_f64_be(),
+                            packet_data.read_f64_be(),
+                        ) {
+                            let cx = (x.floor() as i32) >> 4;
+                            let cz = (z.floor() as i32) >> 4;
+                            if (cx, cz) != last_chunk_pos {
+                                last_chunk_pos = (cx, cz);
+                                let stream_radius = (config.gameplay.view_distance as i32).min(6);
+                                stream_chunks_around(
+                                    &mut stream,
+                                    &world,
+                                    cx,
+                                    cz,
+                                    stream_radius,
+                                    &mut sent_chunks,
+                                    compression,
+                                    &mut payload_buf,
+                                    &mut write_buf,
+                                )
+                                .await?;
+                                stream.flush().await?;
+                            }
+                        }
+                    }
+                    _ => {
+                        debug!(
+                            "Play packet {:#04x} ({} bytes)",
+                            packet_id,
+                            packet_data.len()
+                        );
+                    }
+                },
             }
         }
 

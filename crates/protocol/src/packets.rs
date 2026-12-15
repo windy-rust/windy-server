@@ -368,6 +368,15 @@ pub fn encode_player_position(
     buf.write_i32_be(0);
 }
 
+pub fn encode_set_center_chunk(chunk_x: i32, chunk_z: i32, buf: &mut BytesMut) {
+    buf.write_varint(chunk_x);
+    buf.write_varint(chunk_z);
+}
+
+pub fn encode_chunk_batch_finished(batch_size: i32, buf: &mut BytesMut) {
+    buf.write_varint(batch_size);
+}
+
 pub fn encode_game_event(event: u8, value: f32, buf: &mut BytesMut) {
     buf.write_u8_val(event);
     buf.write_f32_be(value);

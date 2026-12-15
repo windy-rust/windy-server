@@ -9,6 +9,7 @@ use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use windy_config::ServerConfig;
 use windy_network::NetworkServer;
+use windy_world::World;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -19,9 +20,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = Arc::new(ServerConfig::load_or_create("config/server.toml")?);
     let online_players = Arc::new(AtomicUsize::new(0));
+    let world = Arc::new(World::new_flat(&config.gameplay.world_name));
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    let network = NetworkServer::new(Arc::clone(&config), Arc::clone(&online_players));
+    let network = NetworkServer::new(
+        Arc::clone(&config),
+        Arc::clone(&online_players),
+        Arc::clone(&world),
+    );
     let net_shutdown = shutdown_rx.clone();
     let network_handle = tokio::spawn(async move {
         if let Err(err) = network.run(net_shutdown).await {

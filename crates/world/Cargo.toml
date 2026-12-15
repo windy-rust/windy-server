@@ -5,4 +5,7 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+dashmap.workspace = true
 thiserror.workspace = true
+windy-blocks = { path = "../blocks" }
+windy-chunks = { path = "../chunks" }

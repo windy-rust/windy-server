@@ -40,6 +40,15 @@ impl<'a> NetworkNbtWriter<'a> {
         self.buf.put_i8(value);
     }
 
+    pub fn write_long_array(&mut self, name: &str, values: &[u64]) {
+        self.buf.put_u8(0x0C);
+        self.put_nbt_string(name);
+        self.buf.put_i32(values.len() as i32);
+        for &val in values {
+            self.buf.put_u64(val);
+        }
+    }
+
     pub fn begin_compound(&mut self, name: &str) {
         self.buf.put_u8(0x0A);
         self.put_nbt_string(name);
