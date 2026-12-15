@@ -1,9 +1,9 @@
 use bytes::{Buf, BytesMut};
 use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicI32, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -11,7 +11,10 @@ use tokio::sync::{mpsc, watch};
 use tracing::{debug, error, info};
 use windy_authentication::{AuthError, GameProfile};
 use windy_blocks::BlockStateId;
-use windy_commands::{broadcast_chat_message, broadcast_system_chat, execute_command};
+use windy_commands::{
+    broadcast_chat_message, broadcast_system_chat, execute_command, handle_command_suggestions,
+    CommandContext,
+};
 use windy_config::ServerConfig;
 use windy_entities::{OutboundPacket, PlayerRegistry, PlayerSession};
 use windy_protocol::codec::{
@@ -21,18 +24,20 @@ use windy_protocol::error::ProtocolError;
 use windy_protocol::packets::{
     build_minimal_registries, encode_block_changed_ack, encode_block_update,
     encode_chunk_batch_finished, encode_clientbound_known_packs, encode_command_tree,
+    encode_entity_animation, encode_entity_equipment_mainhand, encode_entity_metadata,
     encode_entity_position_sync, encode_game_event, encode_keep_alive, encode_login_disconnect,
-    encode_login_success, encode_play_login, encode_player_info_add, encode_player_info_remove,
-    encode_player_position, encode_pong_response, encode_remove_entities, encode_rotate_head,
-    encode_set_center_chunk, encode_set_compression, encode_spawn_player_entity,
-    encode_status_response, HandshakePacket, LoginStartPacket, NextState, StatusDescription,
-    StatusPlayers, StatusResponsePayload, StatusVersion,
+    encode_login_success, encode_play_login, encode_player_abilities, encode_player_info_add,
+    encode_player_info_remove, encode_player_position, encode_pong_response,
+    encode_remove_entities, encode_rotate_head, encode_set_center_chunk, encode_set_compression,
+    encode_spawn_player_entity, encode_status_response, HandshakePacket, LoginStartPacket,
+    NextState, StatusDescription, StatusPlayers, StatusResponsePayload, StatusVersion,
 };
 use windy_protocol::ConnectionState;
 use windy_world::World;
 
 const MAX_PACKET_SIZE: usize = 2_097_152;
 const CLIENTBOUND_PLAY_SPAWN_ENTITY_ID: i32 = 0x01;
+const CLIENTBOUND_PLAY_ENTITY_ANIMATION_ID: i32 = 0x02;
 const CLIENTBOUND_PLAY_BLOCK_CHANGED_ACK_ID: i32 = 0x04;
 const CLIENTBOUND_PLAY_BLOCK_UPDATE_ID: i32 = 0x08;
 const CLIENTBOUND_PLAY_CHUNK_BATCH_FINISHED_ID: i32 = 0x0B;
@@ -43,12 +48,15 @@ const CLIENTBOUND_PLAY_GAME_EVENT_ID: i32 = 0x26;
 const CLIENTBOUND_PLAY_KEEP_ALIVE_ID: i32 = 0x2B;
 const CLIENTBOUND_PLAY_CHUNK_DATA_ID: i32 = 0x2C;
 const CLIENTBOUND_PLAY_LOGIN_ID: i32 = 0x30;
+const CLIENTBOUND_PLAY_PLAYER_ABILITIES_ID: i32 = 0x3E;
 const CLIENTBOUND_PLAY_PLAYER_INFO_REMOVE_ID: i32 = 0x43;
 const CLIENTBOUND_PLAY_PLAYER_INFO_UPDATE_ID: i32 = 0x44;
 const CLIENTBOUND_PLAY_POSITION_ID: i32 = 0x46;
 const CLIENTBOUND_PLAY_REMOVE_ENTITIES_ID: i32 = 0x4B;
 const CLIENTBOUND_PLAY_ROTATE_HEAD_ID: i32 = 0x51;
 const CLIENTBOUND_PLAY_SET_CENTER_CHUNK_ID: i32 = 0x5C;
+const CLIENTBOUND_PLAY_SET_ENTITY_DATA_ID: i32 = 0x61;
+const CLIENTBOUND_PLAY_SET_EQUIPMENT_ID: i32 = 0x64;
 
 #[derive(Debug, Error)]
 pub enum NetworkError {
@@ -69,6 +77,7 @@ pub struct NetworkServer {
     world: Arc<World>,
     players: Arc<PlayerRegistry>,
     shutdown_tx: watch::Sender<bool>,
+    boot_time: Instant,
 }
 
 impl NetworkServer {
@@ -86,6 +95,7 @@ impl NetworkServer {
             world,
             players,
             shutdown_tx,
+            boot_time: Instant::now(),
         }
     }
 
@@ -107,6 +117,7 @@ impl NetworkServer {
                             let world = Arc::clone(&self.world);
                             let players = Arc::clone(&self.players);
                             let shutdown_tx = self.shutdown_tx.clone();
+                            let boot_time = self.boot_time;
                             let entity_id = self.next_entity_id.fetch_add(1, Ordering::Relaxed);
                             tokio::spawn(async move {
                                 if let Err(err) = handle_connection(
@@ -117,6 +128,7 @@ impl NetworkServer {
                                     world,
                                     players,
                                     shutdown_tx,
+                                    boot_time,
                                     entity_id,
                                 ).await {
                                     debug!("Session {} ended: {}", peer_addr, err);
@@ -292,6 +304,7 @@ async fn handle_connection(
     world: Arc<World>,
     players: Arc<PlayerRegistry>,
     shutdown_tx: watch::Sender<bool>,
+    boot_time: Instant,
     entity_id: i32,
 ) -> Result<(), NetworkError> {
     stream.set_nodelay(true)?;
@@ -457,6 +470,11 @@ async fn handle_connection(
                             transform: Default::default(),
                             held_slot: AtomicU8::new(0),
                             gamemode: AtomicU8::new(1),
+                            sneaking: AtomicBool::new(false),
+                            sprinting: AtomicBool::new(false),
+                            fall_flying: AtomicBool::new(false),
+                            swimming: AtomicBool::new(false),
+                            ping_ms: AtomicU32::new(1),
                             tx: outbound_tx.clone(),
                         });
                         players.insert(Arc::clone(&new_session));
@@ -484,6 +502,17 @@ async fn handle_connection(
                         send_packet(
                             &mut stream,
                             CLIENTBOUND_PLAY_COMMANDS_ID,
+                            &payload_buf,
+                            compression,
+                            &mut write_buf,
+                        )
+                        .await?;
+
+                        payload_buf.clear();
+                        encode_player_abilities(1, &mut payload_buf);
+                        send_packet(
+                            &mut stream,
+                            CLIENTBOUND_PLAY_PLAYER_ABILITIES_ID,
                             &payload_buf,
                             compression,
                             &mut write_buf,
@@ -527,10 +556,18 @@ async fn handle_connection(
                         .await?;
 
                         let all_sessions = players.all();
-                        let all_profiles: Vec<&GameProfile> =
-                            all_sessions.iter().map(|s| &s.profile).collect();
+                        let tab_entries: Vec<(&GameProfile, u8, i32)> = all_sessions
+                            .iter()
+                            .map(|s| {
+                                (
+                                    &s.profile,
+                                    s.get_gamemode(),
+                                    s.ping_ms.load(Ordering::Relaxed) as i32,
+                                )
+                            })
+                            .collect();
                         payload_buf.clear();
-                        encode_player_info_add(&all_profiles, &mut payload_buf);
+                        encode_player_info_add(&tab_entries, &mut payload_buf);
                         send_packet(
                             &mut stream,
                             CLIENTBOUND_PLAY_PLAYER_INFO_UPDATE_ID,
@@ -541,7 +578,7 @@ async fn handle_connection(
                         .await?;
 
                         for other in &all_sessions {
-                            if other.entity_id != entity_id {
+                            if other.entity_id != entity_id && !other.is_spectator() {
                                 let t = *other.transform.read();
                                 payload_buf.clear();
                                 encode_spawn_player_entity(
@@ -562,11 +599,42 @@ async fn handle_connection(
                                     &mut write_buf,
                                 )
                                 .await?;
+
+                                payload_buf.clear();
+                                encode_entity_metadata(
+                                    other.entity_id,
+                                    other.entity_flags(),
+                                    other.entity_pose(),
+                                    &mut payload_buf,
+                                );
+                                send_packet(
+                                    &mut stream,
+                                    CLIENTBOUND_PLAY_SET_ENTITY_DATA_ID,
+                                    &payload_buf,
+                                    compression,
+                                    &mut write_buf,
+                                )
+                                .await?;
+
+                                payload_buf.clear();
+                                encode_entity_equipment_mainhand(
+                                    other.entity_id,
+                                    other.held_item_protocol_id(),
+                                    &mut payload_buf,
+                                );
+                                send_packet(
+                                    &mut stream,
+                                    CLIENTBOUND_PLAY_SET_EQUIPMENT_ID,
+                                    &payload_buf,
+                                    compression,
+                                    &mut write_buf,
+                                )
+                                .await?;
                             }
                         }
 
                         let mut new_info_buf = BytesMut::with_capacity(128);
-                        encode_player_info_add(&[&active_profile], &mut new_info_buf);
+                        encode_player_info_add(&[(&active_profile, 1, 1)], &mut new_info_buf);
                         players.broadcast_except(
                             entity_id,
                             CLIENTBOUND_PLAY_PLAYER_INFO_UPDATE_ID,
@@ -590,6 +658,14 @@ async fn handle_connection(
                             new_spawn_buf.freeze(),
                         );
 
+                        let mut self_meta_buf = BytesMut::with_capacity(32);
+                        encode_entity_metadata(entity_id, 0, 0, &mut self_meta_buf);
+                        players.broadcast_except(
+                            entity_id,
+                            CLIENTBOUND_PLAY_SET_ENTITY_DATA_ID,
+                            self_meta_buf.freeze(),
+                        );
+
                         broadcast_system_chat(
                             &players,
                             &format!("{} joined the game", active_profile.username),
@@ -606,12 +682,34 @@ async fn handle_connection(
                         match packet_id {
                             0x06 => {
                                 if let Ok(cmd) = packet_data.read_string(32767) {
-                                    execute_command(&cmd, active_session, &players, &shutdown_tx);
+                                    execute_command(
+                                        &cmd,
+                                        CommandContext {
+                                            sender: active_session,
+                                            players: &players,
+                                            world: &world,
+                                            config: &config,
+                                            boot_time,
+                                            shutdown_tx: &shutdown_tx,
+                                        },
+                                    );
                                 }
                             }
                             0x08 => {
                                 if let Ok(msg) = packet_data.read_string(256) {
                                     broadcast_chat_message(active_session, &msg, &players);
+                                }
+                            }
+                            0x0E => {
+                                if let (Ok(tx_id), Ok(text)) =
+                                    (packet_data.read_varint(), packet_data.read_string(32500))
+                                {
+                                    handle_command_suggestions(
+                                        tx_id,
+                                        &text,
+                                        active_session,
+                                        &players,
+                                    );
                                 }
                             }
                             0x1D => {
@@ -628,7 +726,9 @@ async fn handle_connection(
                                     current.on_ground = (flags & 0x01) != 0;
                                     *active_session.transform.write() = current;
 
-                                    broadcast_movement(entity_id, current, &players);
+                                    if !active_session.is_spectator() {
+                                        broadcast_movement(entity_id, current, &players);
+                                    }
                                     maybe_stream_new_chunks(
                                         &mut stream,
                                         &world,
@@ -663,7 +763,9 @@ async fn handle_connection(
                                     };
                                     *active_session.transform.write() = current;
 
-                                    broadcast_movement(entity_id, current, &players);
+                                    if !active_session.is_spectator() {
+                                        broadcast_movement(entity_id, current, &players);
+                                    }
                                     maybe_stream_new_chunks(
                                         &mut stream,
                                         &world,
@@ -690,7 +792,9 @@ async fn handle_connection(
                                     current.pitch = pitch;
                                     current.on_ground = (flags & 0x01) != 0;
                                     *active_session.transform.write() = current;
-                                    broadcast_movement(entity_id, current, &players);
+                                    if !active_session.is_spectator() {
+                                        broadcast_movement(entity_id, current, &players);
+                                    }
                                 }
                             }
                             0x28 => {
@@ -700,7 +804,8 @@ async fn handle_connection(
                                     packet_data.read_u8_val(),
                                     packet_data.read_varint(),
                                 ) {
-                                    if (status == 0 || status == 2)
+                                    if !active_session.is_spectator()
+                                        && (status == 0 || status == 2)
                                         && world.set_block_world(bx, by, bz, BlockStateId::AIR)
                                     {
                                         let mut upd_buf = BytesMut::with_capacity(16);
@@ -723,9 +828,96 @@ async fn handle_connection(
                                     stream.flush().await?;
                                 }
                             }
+                            0x29 => {
+                                if let (Ok(_eid), Ok(action), Ok(_jump_boost)) = (
+                                    packet_data.read_varint(),
+                                    packet_data.read_varint(),
+                                    packet_data.read_varint(),
+                                ) {
+                                    match action {
+                                        0 => active_session.sneaking.store(true, Ordering::Relaxed),
+                                        1 => {
+                                            active_session.sneaking.store(false, Ordering::Relaxed)
+                                        }
+                                        3 => {
+                                            active_session.sprinting.store(true, Ordering::Relaxed)
+                                        }
+                                        4 => {
+                                            active_session.sprinting.store(false, Ordering::Relaxed)
+                                        }
+                                        8 => active_session
+                                            .fall_flying
+                                            .store(true, Ordering::Relaxed),
+                                        _ => {}
+                                    }
+                                    if !active_session.is_spectator() {
+                                        let mut meta_buf = BytesMut::with_capacity(32);
+                                        encode_entity_metadata(
+                                            entity_id,
+                                            active_session.entity_flags(),
+                                            active_session.entity_pose(),
+                                            &mut meta_buf,
+                                        );
+                                        players.broadcast_except(
+                                            entity_id,
+                                            CLIENTBOUND_PLAY_SET_ENTITY_DATA_ID,
+                                            meta_buf.freeze(),
+                                        );
+                                    }
+                                }
+                            }
+                            0x2A => {
+                                if let Ok(flags) = packet_data.read_u8_val() {
+                                    let is_sneak = (flags & 0x20) != 0;
+                                    let is_sprint = (flags & 0x10) != 0;
+                                    active_session.sneaking.store(is_sneak, Ordering::Relaxed);
+                                    active_session.sprinting.store(is_sprint, Ordering::Relaxed);
+                                    if !active_session.is_spectator() {
+                                        let mut meta_buf = BytesMut::with_capacity(32);
+                                        encode_entity_metadata(
+                                            entity_id,
+                                            active_session.entity_flags(),
+                                            active_session.entity_pose(),
+                                            &mut meta_buf,
+                                        );
+                                        players.broadcast_except(
+                                            entity_id,
+                                            CLIENTBOUND_PLAY_SET_ENTITY_DATA_ID,
+                                            meta_buf.freeze(),
+                                        );
+                                    }
+                                }
+                            }
                             0x34 => {
                                 if let Ok(slot) = packet_data.read_u16_be() {
                                     active_session.set_held_slot((slot & 0xFF) as u8);
+                                    if !active_session.is_spectator() {
+                                        let mut eq_buf = BytesMut::with_capacity(16);
+                                        encode_entity_equipment_mainhand(
+                                            entity_id,
+                                            active_session.held_item_protocol_id(),
+                                            &mut eq_buf,
+                                        );
+                                        players.broadcast_except(
+                                            entity_id,
+                                            CLIENTBOUND_PLAY_SET_EQUIPMENT_ID,
+                                            eq_buf.freeze(),
+                                        );
+                                    }
+                                }
+                            }
+                            0x3C => {
+                                if let Ok(hand) = packet_data.read_varint() {
+                                    if !active_session.is_spectator() {
+                                        let anim_id = if hand == 0 { 0u8 } else { 3u8 };
+                                        let mut anim_buf = BytesMut::with_capacity(8);
+                                        encode_entity_animation(entity_id, anim_id, &mut anim_buf);
+                                        players.broadcast_except(
+                                            entity_id,
+                                            CLIENTBOUND_PLAY_ENTITY_ANIMATION_ID,
+                                            anim_buf.freeze(),
+                                        );
+                                    }
                                 }
                             }
                             0x3F => {
@@ -750,34 +942,36 @@ async fn handle_connection(
                                     packet_data.read_bool(),
                                     packet_data.read_varint(),
                                 ) {
-                                    let (dx, dy, dz) = match face {
-                                        0 => (0, -1, 0),
-                                        1 => (0, 1, 0),
-                                        2 => (0, 0, -1),
-                                        3 => (0, 0, 1),
-                                        4 => (-1, 0, 0),
-                                        5 => (1, 0, 0),
-                                        _ => (0, 0, 0),
-                                    };
-                                    let tx = bx + dx;
-                                    let ty = by + dy;
-                                    let tz = bz + dz;
-                                    let block_state = BlockStateId::from_hotbar_slot(
-                                        active_session.get_held_slot(),
-                                    );
-                                    if world.set_block_world(tx, ty, tz, block_state) {
-                                        let mut upd_buf = BytesMut::with_capacity(16);
-                                        encode_block_update(
-                                            tx,
-                                            ty,
-                                            tz,
-                                            block_state.0,
-                                            &mut upd_buf,
+                                    if !active_session.is_spectator() {
+                                        let (dx, dy, dz) = match face {
+                                            0 => (0, -1, 0),
+                                            1 => (0, 1, 0),
+                                            2 => (0, 0, -1),
+                                            3 => (0, 0, 1),
+                                            4 => (-1, 0, 0),
+                                            5 => (1, 0, 0),
+                                            _ => (0, 0, 0),
+                                        };
+                                        let tx = bx + dx;
+                                        let ty = by + dy;
+                                        let tz = bz + dz;
+                                        let block_state = BlockStateId::from_hotbar_slot(
+                                            active_session.get_held_slot(),
                                         );
-                                        players.broadcast_all(
-                                            CLIENTBOUND_PLAY_BLOCK_UPDATE_ID,
-                                            upd_buf.freeze(),
-                                        );
+                                        if world.set_block_world(tx, ty, tz, block_state) {
+                                            let mut upd_buf = BytesMut::with_capacity(16);
+                                            encode_block_update(
+                                                tx,
+                                                ty,
+                                                tz,
+                                                block_state.0,
+                                                &mut upd_buf,
+                                            );
+                                            players.broadcast_all(
+                                                CLIENTBOUND_PLAY_BLOCK_UPDATE_ID,
+                                                upd_buf.freeze(),
+                                            );
+                                        }
                                     }
                                     payload_buf.clear();
                                     encode_block_changed_ack(sequence, &mut payload_buf);

@@ -384,15 +384,26 @@ pub fn encode_game_event(event: u8, value: f32, buf: &mut BytesMut) {
     buf.write_f32_be(value);
 }
 
+pub fn encode_player_abilities(gamemode: u8, buf: &mut BytesMut) {
+    let (flags, fly_speed) = match gamemode {
+        1 => (0x01 | 0x02 | 0x04 | 0x08, 0.05f32),
+        3 => (0x01 | 0x02 | 0x04, 0.05f32),
+        _ => (0x00, 0.05f32),
+    };
+    buf.write_u8_val(flags);
+    buf.write_f32_be(fly_speed);
+    buf.write_f32_be(0.1);
+}
+
 pub fn encode_keep_alive(id: i64, buf: &mut BytesMut) {
     buf.write_i64_be(id);
 }
 
-pub fn encode_player_info_add(profiles: &[&GameProfile], buf: &mut BytesMut) {
-    let actions: u8 = 0x01 | 0x08 | 0x10 | 0x20;
+pub fn encode_player_info_add(entries: &[(&GameProfile, u8, i32)], buf: &mut BytesMut) {
+    let actions: u8 = 0x01 | 0x04 | 0x08 | 0x10 | 0x20;
     buf.write_u8_val(actions);
-    buf.write_varint(profiles.len() as i32);
-    for profile in profiles {
+    buf.write_varint(entries.len() as i32);
+    for (profile, gamemode, ping_ms) in entries {
         buf.write_uuid(profile.uuid);
         buf.write_string(&profile.username);
         buf.write_varint(profile.properties.len() as i32);
@@ -409,10 +420,18 @@ pub fn encode_player_info_add(profiles: &[&GameProfile], buf: &mut BytesMut) {
                 }
             }
         }
+        buf.write_varint(*gamemode as i32);
         buf.write_bool(true);
-        buf.write_varint(0);
+        buf.write_varint(*ping_ms);
         buf.write_bool(false);
     }
+}
+
+pub fn encode_player_info_gamemode(uuid: Uuid, gamemode: u8, buf: &mut BytesMut) {
+    buf.write_u8_val(0x04);
+    buf.write_varint(1);
+    buf.write_uuid(uuid);
+    buf.write_varint(gamemode as i32);
 }
 
 pub fn encode_player_info_remove(uuids: &[Uuid], buf: &mut BytesMut) {
@@ -443,6 +462,42 @@ pub fn encode_spawn_player_entity(
     buf.write_u8_val(angle_to_byte(yaw));
     buf.write_u8_val(angle_to_byte(yaw));
     buf.write_varint(0);
+}
+
+pub fn encode_entity_animation(entity_id: i32, animation: u8, buf: &mut BytesMut) {
+    buf.write_varint(entity_id);
+    buf.write_u8_val(animation);
+}
+
+pub fn encode_entity_metadata(entity_id: i32, flags: u8, pose: i32, buf: &mut BytesMut) {
+    buf.write_varint(entity_id);
+
+    buf.write_u8_val(0);
+    buf.write_varint(0);
+    buf.write_u8_val(flags);
+
+    buf.write_u8_val(6);
+    buf.write_varint(20);
+    buf.write_varint(pose);
+
+    buf.write_u8_val(16);
+    buf.write_varint(0);
+    buf.write_u8_val(0x7F);
+
+    buf.write_u8_val(0xFF);
+}
+
+pub fn encode_entity_equipment_mainhand(entity_id: i32, item_id: i32, buf: &mut BytesMut) {
+    buf.write_varint(entity_id);
+    buf.write_u8_val(0);
+    if item_id <= 0 {
+        buf.write_varint(0);
+    } else {
+        buf.write_varint(1);
+        buf.write_varint(item_id);
+        buf.write_varint(0);
+        buf.write_varint(0);
+    }
 }
 
 pub fn encode_entity_position_sync(
@@ -496,23 +551,97 @@ pub fn encode_system_chat(text: &str, overlay: bool, buf: &mut BytesMut) {
 }
 
 pub fn encode_command_tree(buf: &mut BytesMut) {
-    let commands: [&str; 5] = ["help", "list", "gamemode", "tp", "stop"];
-    let total_nodes = 1 + commands.len();
-    buf.write_varint(total_nodes as i32);
+    buf.write_varint(13);
 
     buf.write_u8_val(0x00);
-    buf.write_varint(commands.len() as i32);
-    for i in 1..=commands.len() {
-        buf.write_varint(i as i32);
+    buf.write_varint(7);
+    for idx in 1..=7 {
+        buf.write_varint(idx);
     }
 
-    for cmd in commands {
-        buf.write_u8_val(0x01 | 0x04);
-        buf.write_varint(0);
-        buf.write_string(cmd);
-    }
+    buf.write_u8_val(0x01 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("help");
+
+    buf.write_u8_val(0x01 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("list");
+
+    buf.write_u8_val(0x01 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("tps");
+
+    buf.write_u8_val(0x01 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("debug");
+
+    buf.write_u8_val(0x01 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("stop");
+
+    buf.write_u8_val(0x01);
+    buf.write_varint(1);
+    buf.write_varint(8);
+    buf.write_string("gamemode");
+
+    buf.write_u8_val(0x01);
+    buf.write_varint(2);
+    buf.write_varint(9);
+    buf.write_varint(12);
+    buf.write_string("tp");
+
+    buf.write_u8_val(0x02 | 0x04 | 0x10);
+    buf.write_varint(0);
+    buf.write_string("mode");
+    buf.write_varint(5);
+    buf.write_varint(0);
+    buf.write_string("minecraft:ask_server");
+
+    buf.write_u8_val(0x02);
+    buf.write_varint(1);
+    buf.write_varint(10);
+    buf.write_string("x");
+    buf.write_varint(3);
+    buf.write_u8_val(0);
+
+    buf.write_u8_val(0x02);
+    buf.write_varint(1);
+    buf.write_varint(11);
+    buf.write_string("y");
+    buf.write_varint(3);
+    buf.write_u8_val(0);
+
+    buf.write_u8_val(0x02 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("z");
+    buf.write_varint(3);
+    buf.write_u8_val(0);
+
+    buf.write_u8_val(0x02 | 0x04 | 0x10);
+    buf.write_varint(0);
+    buf.write_string("target");
+    buf.write_varint(5);
+    buf.write_varint(0);
+    buf.write_string("minecraft:ask_server");
 
     buf.write_varint(0);
+}
+
+pub fn encode_command_suggestions(
+    transaction_id: i32,
+    start: i32,
+    length: i32,
+    suggestions: &[&str],
+    buf: &mut BytesMut,
+) {
+    buf.write_varint(transaction_id);
+    buf.write_varint(start);
+    buf.write_varint(length);
+    buf.write_varint(suggestions.len() as i32);
+    for s in suggestions {
+        buf.write_string(s);
+        buf.write_bool(false);
+    }
 }
 
 #[inline]

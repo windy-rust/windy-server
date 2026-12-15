@@ -791,8 +791,10 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "tokio",
+ "windy-config",
  "windy-entities",
  "windy-protocol",
+ "windy-world",
 ]
 
 [[package]]

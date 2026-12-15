@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use dashmap::DashMap;
 use parking_lot::RwLock;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use windy_authentication::GameProfile;
@@ -41,6 +41,11 @@ pub struct PlayerSession {
     pub transform: RwLock<EntityTransform>,
     pub held_slot: AtomicU8,
     pub gamemode: AtomicU8,
+    pub sneaking: AtomicBool,
+    pub sprinting: AtomicBool,
+    pub fall_flying: AtomicBool,
+    pub swimming: AtomicBool,
+    pub ping_ms: AtomicU32,
     pub tx: mpsc::UnboundedSender<OutboundPacket>,
 }
 
@@ -63,6 +68,54 @@ impl PlayerSession {
 
     pub fn set_gamemode(&self, mode: u8) {
         self.gamemode.store(mode, Ordering::Relaxed);
+    }
+
+    pub fn is_spectator(&self) -> bool {
+        self.get_gamemode() == 3
+    }
+
+    pub fn entity_flags(&self) -> u8 {
+        let mut flags = 0u8;
+        if self.sneaking.load(Ordering::Relaxed) {
+            flags |= 0x02;
+        }
+        if self.sprinting.load(Ordering::Relaxed) {
+            flags |= 0x08;
+        }
+        if self.swimming.load(Ordering::Relaxed) {
+            flags |= 0x10;
+        }
+        if self.is_spectator() {
+            flags |= 0x20;
+        }
+        if self.fall_flying.load(Ordering::Relaxed) {
+            flags |= 0x80;
+        }
+        flags
+    }
+
+    pub fn entity_pose(&self) -> i32 {
+        if self.fall_flying.load(Ordering::Relaxed) {
+            1
+        } else if self.swimming.load(Ordering::Relaxed) {
+            3
+        } else if self.sneaking.load(Ordering::Relaxed) {
+            5
+        } else {
+            0
+        }
+    }
+
+    pub fn held_item_protocol_id(&self) -> i32 {
+        match self.get_held_slot() {
+            0 => 14,
+            1 => 15,
+            2 => 1,
+            3 => 22,
+            4 => 23,
+            5 => 104,
+            _ => 0,
+        }
     }
 }
 
