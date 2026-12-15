@@ -434,7 +434,7 @@ pub fn encode_spawn_player_entity(
 ) {
     buf.write_varint(entity_id);
     buf.write_uuid(uuid);
-    buf.write_varint(151);
+    buf.write_varint(155);
     buf.write_f64_be(x);
     buf.write_f64_be(y);
     buf.write_f64_be(z);
@@ -477,6 +477,42 @@ pub fn encode_remove_entities(entity_ids: &[i32], buf: &mut BytesMut) {
     for &id in entity_ids {
         buf.write_varint(id);
     }
+}
+
+pub fn encode_block_update(x: i32, y: i32, z: i32, state_id: u32, buf: &mut BytesMut) {
+    buf.write_position(x, y, z);
+    buf.write_varint(state_id as i32);
+}
+
+pub fn encode_block_changed_ack(sequence: i32, buf: &mut BytesMut) {
+    buf.write_varint(sequence);
+}
+
+pub fn encode_system_chat(text: &str, overlay: bool, buf: &mut BytesMut) {
+    let mut nbt = NetworkNbtWriter::begin_root_compound(buf);
+    nbt.write_string("text", text);
+    nbt.finish();
+    buf.write_bool(overlay);
+}
+
+pub fn encode_command_tree(buf: &mut BytesMut) {
+    let commands: [&str; 5] = ["help", "list", "gamemode", "tp", "stop"];
+    let total_nodes = 1 + commands.len();
+    buf.write_varint(total_nodes as i32);
+
+    buf.write_u8_val(0x00);
+    buf.write_varint(commands.len() as i32);
+    for i in 1..=commands.len() {
+        buf.write_varint(i as i32);
+    }
+
+    for cmd in commands {
+        buf.write_u8_val(0x01 | 0x04);
+        buf.write_varint(0);
+        buf.write_string(cmd);
+    }
+
+    buf.write_varint(0);
 }
 
 #[inline]

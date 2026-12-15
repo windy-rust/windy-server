@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ProtocolError {
+    #[error("negative length: {0}")]
+    NegativeLength(i32),
     #[error("unexpected end of buffer")]
     UnexpectedEof,
     #[error("varint exceeds maximum 5 bytes")]

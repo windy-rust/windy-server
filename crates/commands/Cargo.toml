@@ -5,4 +5,7 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
-thiserror.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+windy-entities = { path = "../entities" }
+windy-protocol = { path = "../protocol" }

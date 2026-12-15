@@ -30,6 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::clone(&online_players),
         Arc::clone(&world),
         Arc::clone(&players),
+        shutdown_tx.clone(),
     );
     let net_shutdown = shutdown_rx.clone();
     let network_handle = tokio::spawn(async move {

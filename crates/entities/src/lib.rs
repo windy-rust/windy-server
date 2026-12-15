@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use dashmap::DashMap;
 use parking_lot::RwLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use windy_authentication::GameProfile;
@@ -38,12 +39,30 @@ pub struct PlayerSession {
     pub entity_id: i32,
     pub profile: GameProfile,
     pub transform: RwLock<EntityTransform>,
+    pub held_slot: AtomicU8,
+    pub gamemode: AtomicU8,
     pub tx: mpsc::UnboundedSender<OutboundPacket>,
 }
 
 impl PlayerSession {
     pub fn send(&self, id: i32, payload: Bytes) {
         let _ = self.tx.send(OutboundPacket { id, payload });
+    }
+
+    pub fn get_held_slot(&self) -> u8 {
+        self.held_slot.load(Ordering::Relaxed)
+    }
+
+    pub fn set_held_slot(&self, slot: u8) {
+        self.held_slot.store(slot, Ordering::Relaxed);
+    }
+
+    pub fn get_gamemode(&self) -> u8 {
+        self.gamemode.load(Ordering::Relaxed)
+    }
+
+    pub fn set_gamemode(&self, mode: u8) {
+        self.gamemode.store(mode, Ordering::Relaxed);
     }
 }
 
@@ -74,6 +93,13 @@ impl PlayerRegistry {
 
     pub fn get(&self, entity_id: i32) -> Option<Arc<PlayerSession>> {
         self.players.get(&entity_id).map(|s| Arc::clone(&s))
+    }
+
+    pub fn find_by_name(&self, name: &str) -> Option<Arc<PlayerSession>> {
+        self.players
+            .iter()
+            .find(|entry| entry.value().profile.username.eq_ignore_ascii_case(name))
+            .map(|entry| Arc::clone(entry.value()))
     }
 
     pub fn all(&self) -> Vec<Arc<PlayerSession>> {

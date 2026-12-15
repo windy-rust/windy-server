@@ -3,32 +3,9 @@ use std::sync::Arc;
 use windy_blocks::BlockStateId;
 use windy_chunks::ChunkColumn;
 
-pub trait WorldGenerator: Send + Sync {
-    fn generate_chunk(&self, chunk_x: i32, chunk_z: i32) -> ChunkColumn;
-}
-
-pub struct FlatWorldGenerator;
-
-impl WorldGenerator for FlatWorldGenerator {
-    fn generate_chunk(&self, chunk_x: i32, chunk_z: i32) -> ChunkColumn {
-        let mut chunk = ChunkColumn::new(chunk_x, chunk_z);
-        for z in 0..16 {
-            for x in 0..16 {
-                chunk.set_block(x, -64, z, BlockStateId::BEDROCK);
-                chunk.set_block(x, -63, z, BlockStateId::DIRT);
-                chunk.set_block(x, -62, z, BlockStateId::DIRT);
-                chunk.set_block(x, -61, z, BlockStateId::DIRT);
-                chunk.set_block(x, -60, z, BlockStateId::GRASS_BLOCK);
-            }
-        }
-        chunk
-    }
-}
-
 pub struct World {
     pub name: String,
     chunks: DashMap<(i32, i32), Arc<ChunkColumn>>,
-    generator: Box<dyn WorldGenerator>,
 }
 
 impl World {
@@ -36,19 +13,47 @@ impl World {
         Self {
             name: name.into(),
             chunks: DashMap::new(),
-            generator: Box::new(FlatWorldGenerator),
         }
     }
 
-    pub fn get_or_generate_chunk(&self, chunk_x: i32, chunk_z: i32) -> Arc<ChunkColumn> {
-        if let Some(existing) = self.chunks.get(&(chunk_x, chunk_z)) {
+    pub fn get_or_generate_chunk(&self, cx: i32, cz: i32) -> Arc<ChunkColumn> {
+        if let Some(existing) = self.chunks.get(&(cx, cz)) {
             return Arc::clone(&existing);
         }
-        let generated = Arc::new(self.generator.generate_chunk(chunk_x, chunk_z));
-        self.chunks
-            .entry((chunk_x, chunk_z))
-            .or_insert_with(|| Arc::clone(&generated));
+
+        let generated = Arc::new(Self::generate_flat_chunk(cx, cz));
+        self.chunks.insert((cx, cz), Arc::clone(&generated));
         generated
+    }
+
+    pub fn set_block_world(&self, x: i32, y: i32, z: i32, state: BlockStateId) -> bool {
+        if !(-64..320).contains(&y) {
+            return false;
+        }
+        let cx = x.div_euclid(16);
+        let cz = z.div_euclid(16);
+        let lx = x.rem_euclid(16) as usize;
+        let lz = z.rem_euclid(16) as usize;
+
+        let current = self.get_or_generate_chunk(cx, cz);
+        let mut updated = (*current).clone();
+        updated.set_block(lx, y, lz, state);
+        self.chunks.insert((cx, cz), Arc::new(updated));
+        true
+    }
+
+    fn generate_flat_chunk(cx: i32, cz: i32) -> ChunkColumn {
+        let mut col = ChunkColumn::new(cx, cz);
+        for z in 0..16 {
+            for x in 0..16 {
+                col.set_block(x, -64, z, BlockStateId::BEDROCK);
+                col.set_block(x, -63, z, BlockStateId::DIRT);
+                col.set_block(x, -62, z, BlockStateId::DIRT);
+                col.set_block(x, -61, z, BlockStateId::DIRT);
+                col.set_block(x, -60, z, BlockStateId::GRASS_BLOCK);
+            }
+        }
+        col
     }
 
     pub fn loaded_chunk_count(&self) -> usize {

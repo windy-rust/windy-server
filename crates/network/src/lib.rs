@@ -1,7 +1,7 @@
 use bytes::{Buf, BytesMut};
 use std::collections::HashSet;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
@@ -10,14 +10,17 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, error, info};
 use windy_authentication::{AuthError, GameProfile};
+use windy_blocks::BlockStateId;
+use windy_commands::{broadcast_chat_message, broadcast_system_chat, execute_command};
 use windy_config::ServerConfig;
-use windy_entities::{EntityTransform, OutboundPacket, PlayerRegistry, PlayerSession};
+use windy_entities::{OutboundPacket, PlayerRegistry, PlayerSession};
 use windy_protocol::codec::{
     decode_compressed_frame, frame_packet, try_decode_varint_prefix, PacketRead,
 };
 use windy_protocol::error::ProtocolError;
 use windy_protocol::packets::{
-    build_minimal_registries, encode_chunk_batch_finished, encode_clientbound_known_packs,
+    build_minimal_registries, encode_block_changed_ack, encode_block_update,
+    encode_chunk_batch_finished, encode_clientbound_known_packs, encode_command_tree,
     encode_entity_position_sync, encode_game_event, encode_keep_alive, encode_login_disconnect,
     encode_login_success, encode_play_login, encode_player_info_add, encode_player_info_remove,
     encode_player_position, encode_pong_response, encode_remove_entities, encode_rotate_head,
@@ -30,8 +33,11 @@ use windy_world::World;
 
 const MAX_PACKET_SIZE: usize = 2_097_152;
 const CLIENTBOUND_PLAY_SPAWN_ENTITY_ID: i32 = 0x01;
+const CLIENTBOUND_PLAY_BLOCK_CHANGED_ACK_ID: i32 = 0x04;
+const CLIENTBOUND_PLAY_BLOCK_UPDATE_ID: i32 = 0x08;
 const CLIENTBOUND_PLAY_CHUNK_BATCH_FINISHED_ID: i32 = 0x0B;
 const CLIENTBOUND_PLAY_CHUNK_BATCH_START_ID: i32 = 0x0C;
+const CLIENTBOUND_PLAY_COMMANDS_ID: i32 = 0x10;
 const CLIENTBOUND_PLAY_ENTITY_POS_SYNC_ID: i32 = 0x23;
 const CLIENTBOUND_PLAY_GAME_EVENT_ID: i32 = 0x26;
 const CLIENTBOUND_PLAY_KEEP_ALIVE_ID: i32 = 0x2B;
@@ -62,6 +68,7 @@ pub struct NetworkServer {
     next_entity_id: Arc<AtomicI32>,
     world: Arc<World>,
     players: Arc<PlayerRegistry>,
+    shutdown_tx: watch::Sender<bool>,
 }
 
 impl NetworkServer {
@@ -70,6 +77,7 @@ impl NetworkServer {
         online_count: Arc<AtomicUsize>,
         world: Arc<World>,
         players: Arc<PlayerRegistry>,
+        shutdown_tx: watch::Sender<bool>,
     ) -> Self {
         Self {
             config,
@@ -77,6 +85,7 @@ impl NetworkServer {
             next_entity_id: Arc::new(AtomicI32::new(1)),
             world,
             players,
+            shutdown_tx,
         }
     }
 
@@ -97,9 +106,19 @@ impl NetworkServer {
                             let online = Arc::clone(&self.online_count);
                             let world = Arc::clone(&self.world);
                             let players = Arc::clone(&self.players);
+                            let shutdown_tx = self.shutdown_tx.clone();
                             let entity_id = self.next_entity_id.fetch_add(1, Ordering::Relaxed);
                             tokio::spawn(async move {
-                                if let Err(err) = handle_connection(stream, peer_addr, cfg, online, world, players, entity_id).await {
+                                if let Err(err) = handle_connection(
+                                    stream,
+                                    peer_addr,
+                                    cfg,
+                                    online,
+                                    world,
+                                    players,
+                                    shutdown_tx,
+                                    entity_id,
+                                ).await {
                                     debug!("Session {} ended: {}", peer_addr, err);
                                 }
                             });
@@ -161,6 +180,11 @@ impl Drop for SessionCleanup {
                 encode_remove_entities(&[self.entity_id], &mut remove_ent);
                 self.players
                     .broadcast_all(CLIENTBOUND_PLAY_REMOVE_ENTITIES_ID, remove_ent.freeze());
+
+                broadcast_system_chat(
+                    &self.players,
+                    &format!("{} left the game", removed.profile.username),
+                );
             }
         }
     }
@@ -259,6 +283,7 @@ async fn stream_chunks_around(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_connection(
     mut stream: TcpStream,
     peer_addr: SocketAddr,
@@ -266,6 +291,7 @@ async fn handle_connection(
     online_count: Arc<AtomicUsize>,
     world: Arc<World>,
     players: Arc<PlayerRegistry>,
+    shutdown_tx: watch::Sender<bool>,
     entity_id: i32,
 ) -> Result<(), NetworkError> {
     stream.set_nodelay(true)?;
@@ -429,6 +455,8 @@ async fn handle_connection(
                             entity_id,
                             profile: active_profile.clone(),
                             transform: Default::default(),
+                            held_slot: AtomicU8::new(0),
+                            gamemode: AtomicU8::new(1),
                             tx: outbound_tx.clone(),
                         });
                         players.insert(Arc::clone(&new_session));
@@ -445,6 +473,17 @@ async fn handle_connection(
                         send_packet(
                             &mut stream,
                             CLIENTBOUND_PLAY_LOGIN_ID,
+                            &payload_buf,
+                            compression,
+                            &mut write_buf,
+                        )
+                        .await?;
+
+                        payload_buf.clear();
+                        encode_command_tree(&mut payload_buf);
+                        send_packet(
+                            &mut stream,
+                            CLIENTBOUND_PLAY_COMMANDS_ID,
                             &payload_buf,
                             compression,
                             &mut write_buf,
@@ -551,6 +590,11 @@ async fn handle_connection(
                             new_spawn_buf.freeze(),
                         );
 
+                        broadcast_system_chat(
+                            &players,
+                            &format!("{} joined the game", active_profile.username),
+                        );
+
                         stream.flush().await?;
                     }
                     _ => {
@@ -559,10 +603,17 @@ async fn handle_connection(
                 },
                 ConnectionState::Play => {
                     if let Some(ref active_session) = session {
-                        let mut updated = false;
-                        let mut current = *active_session.transform.read();
-
                         match packet_id {
+                            0x06 => {
+                                if let Ok(cmd) = packet_data.read_string(32767) {
+                                    execute_command(&cmd, active_session, &players, &shutdown_tx);
+                                }
+                            }
+                            0x08 => {
+                                if let Ok(msg) = packet_data.read_string(256) {
+                                    broadcast_chat_message(active_session, &msg, &players);
+                                }
+                            }
                             0x1D => {
                                 if let (Ok(x), Ok(y), Ok(z), Ok(flags)) = (
                                     packet_data.read_f64_be(),
@@ -570,11 +621,27 @@ async fn handle_connection(
                                     packet_data.read_f64_be(),
                                     packet_data.read_u8_val(),
                                 ) {
+                                    let mut current = *active_session.transform.read();
                                     current.x = x;
                                     current.y = y;
                                     current.z = z;
                                     current.on_ground = (flags & 0x01) != 0;
-                                    updated = true;
+                                    *active_session.transform.write() = current;
+
+                                    broadcast_movement(entity_id, current, &players);
+                                    maybe_stream_new_chunks(
+                                        &mut stream,
+                                        &world,
+                                        &config,
+                                        current.x,
+                                        current.z,
+                                        &mut last_chunk_pos,
+                                        &mut sent_chunks,
+                                        compression,
+                                        &mut payload_buf,
+                                        &mut write_buf,
+                                    )
+                                    .await?;
                                 }
                             }
                             0x1E => {
@@ -586,7 +653,7 @@ async fn handle_connection(
                                     packet_data.read_f32_be(),
                                     packet_data.read_u8_val(),
                                 ) {
-                                    current = EntityTransform {
+                                    let current = windy_entities::EntityTransform {
                                         x,
                                         y,
                                         z,
@@ -594,7 +661,22 @@ async fn handle_connection(
                                         pitch,
                                         on_ground: (flags & 0x01) != 0,
                                     };
-                                    updated = true;
+                                    *active_session.transform.write() = current;
+
+                                    broadcast_movement(entity_id, current, &players);
+                                    maybe_stream_new_chunks(
+                                        &mut stream,
+                                        &world,
+                                        &config,
+                                        current.x,
+                                        current.z,
+                                        &mut last_chunk_pos,
+                                        &mut sent_chunks,
+                                        compression,
+                                        &mut payload_buf,
+                                        &mut write_buf,
+                                    )
+                                    .await?;
                                 }
                             }
                             0x1F => {
@@ -603,62 +685,114 @@ async fn handle_connection(
                                     packet_data.read_f32_be(),
                                     packet_data.read_u8_val(),
                                 ) {
+                                    let mut current = *active_session.transform.read();
                                     current.yaw = yaw;
                                     current.pitch = pitch;
                                     current.on_ground = (flags & 0x01) != 0;
-                                    updated = true;
+                                    *active_session.transform.write() = current;
+                                    broadcast_movement(entity_id, current, &players);
+                                }
+                            }
+                            0x28 => {
+                                if let (Ok(status), Ok((bx, by, bz)), Ok(_face), Ok(sequence)) = (
+                                    packet_data.read_varint(),
+                                    packet_data.read_position(),
+                                    packet_data.read_u8_val(),
+                                    packet_data.read_varint(),
+                                ) {
+                                    if (status == 0 || status == 2)
+                                        && world.set_block_world(bx, by, bz, BlockStateId::AIR)
+                                    {
+                                        let mut upd_buf = BytesMut::with_capacity(16);
+                                        encode_block_update(bx, by, bz, 0, &mut upd_buf);
+                                        players.broadcast_all(
+                                            CLIENTBOUND_PLAY_BLOCK_UPDATE_ID,
+                                            upd_buf.freeze(),
+                                        );
+                                    }
+                                    payload_buf.clear();
+                                    encode_block_changed_ack(sequence, &mut payload_buf);
+                                    send_packet(
+                                        &mut stream,
+                                        CLIENTBOUND_PLAY_BLOCK_CHANGED_ACK_ID,
+                                        &payload_buf,
+                                        compression,
+                                        &mut write_buf,
+                                    )
+                                    .await?;
+                                    stream.flush().await?;
+                                }
+                            }
+                            0x34 => {
+                                if let Ok(slot) = packet_data.read_u16_be() {
+                                    active_session.set_held_slot((slot & 0xFF) as u8);
+                                }
+                            }
+                            0x3F => {
+                                if let (
+                                    Ok(_hand),
+                                    Ok((bx, by, bz)),
+                                    Ok(face),
+                                    Ok(_cx),
+                                    Ok(_cy),
+                                    Ok(_cz),
+                                    Ok(_inside),
+                                    Ok(_world_border),
+                                    Ok(sequence),
+                                ) = (
+                                    packet_data.read_varint(),
+                                    packet_data.read_position(),
+                                    packet_data.read_varint(),
+                                    packet_data.read_f32_be(),
+                                    packet_data.read_f32_be(),
+                                    packet_data.read_f32_be(),
+                                    packet_data.read_bool(),
+                                    packet_data.read_bool(),
+                                    packet_data.read_varint(),
+                                ) {
+                                    let (dx, dy, dz) = match face {
+                                        0 => (0, -1, 0),
+                                        1 => (0, 1, 0),
+                                        2 => (0, 0, -1),
+                                        3 => (0, 0, 1),
+                                        4 => (-1, 0, 0),
+                                        5 => (1, 0, 0),
+                                        _ => (0, 0, 0),
+                                    };
+                                    let tx = bx + dx;
+                                    let ty = by + dy;
+                                    let tz = bz + dz;
+                                    let block_state = BlockStateId::from_hotbar_slot(
+                                        active_session.get_held_slot(),
+                                    );
+                                    if world.set_block_world(tx, ty, tz, block_state) {
+                                        let mut upd_buf = BytesMut::with_capacity(16);
+                                        encode_block_update(
+                                            tx,
+                                            ty,
+                                            tz,
+                                            block_state.0,
+                                            &mut upd_buf,
+                                        );
+                                        players.broadcast_all(
+                                            CLIENTBOUND_PLAY_BLOCK_UPDATE_ID,
+                                            upd_buf.freeze(),
+                                        );
+                                    }
+                                    payload_buf.clear();
+                                    encode_block_changed_ack(sequence, &mut payload_buf);
+                                    send_packet(
+                                        &mut stream,
+                                        CLIENTBOUND_PLAY_BLOCK_CHANGED_ACK_ID,
+                                        &payload_buf,
+                                        compression,
+                                        &mut write_buf,
+                                    )
+                                    .await?;
+                                    stream.flush().await?;
                                 }
                             }
                             _ => {}
-                        }
-
-                        if updated {
-                            *active_session.transform.write() = current;
-
-                            let mut sync_buf = BytesMut::with_capacity(64);
-                            encode_entity_position_sync(
-                                entity_id,
-                                current.x,
-                                current.y,
-                                current.z,
-                                current.yaw,
-                                current.pitch,
-                                current.on_ground,
-                                &mut sync_buf,
-                            );
-                            players.broadcast_except(
-                                entity_id,
-                                CLIENTBOUND_PLAY_ENTITY_POS_SYNC_ID,
-                                sync_buf.freeze(),
-                            );
-
-                            let mut head_buf = BytesMut::with_capacity(8);
-                            encode_rotate_head(entity_id, current.yaw, &mut head_buf);
-                            players.broadcast_except(
-                                entity_id,
-                                CLIENTBOUND_PLAY_ROTATE_HEAD_ID,
-                                head_buf.freeze(),
-                            );
-
-                            let cx = (current.x.floor() as i32) >> 4;
-                            let cz = (current.z.floor() as i32) >> 4;
-                            if (cx, cz) != last_chunk_pos {
-                                last_chunk_pos = (cx, cz);
-                                let stream_radius = (config.gameplay.view_distance as i32).min(6);
-                                stream_chunks_around(
-                                    &mut stream,
-                                    &world,
-                                    cx,
-                                    cz,
-                                    stream_radius,
-                                    &mut sent_chunks,
-                                    compression,
-                                    &mut payload_buf,
-                                    &mut write_buf,
-                                )
-                                .await?;
-                                stream.flush().await?;
-                            }
                         }
                     }
                 }
@@ -714,6 +848,72 @@ async fn handle_connection(
             }
         }
     }
+}
+
+fn broadcast_movement(
+    entity_id: i32,
+    current: windy_entities::EntityTransform,
+    players: &PlayerRegistry,
+) {
+    let mut sync_buf = BytesMut::with_capacity(64);
+    encode_entity_position_sync(
+        entity_id,
+        current.x,
+        current.y,
+        current.z,
+        current.yaw,
+        current.pitch,
+        current.on_ground,
+        &mut sync_buf,
+    );
+    players.broadcast_except(
+        entity_id,
+        CLIENTBOUND_PLAY_ENTITY_POS_SYNC_ID,
+        sync_buf.freeze(),
+    );
+
+    let mut head_buf = BytesMut::with_capacity(8);
+    encode_rotate_head(entity_id, current.yaw, &mut head_buf);
+    players.broadcast_except(
+        entity_id,
+        CLIENTBOUND_PLAY_ROTATE_HEAD_ID,
+        head_buf.freeze(),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn maybe_stream_new_chunks(
+    stream: &mut TcpStream,
+    world: &World,
+    config: &ServerConfig,
+    x: f64,
+    z: f64,
+    last_chunk_pos: &mut (i32, i32),
+    sent_chunks: &mut HashSet<(i32, i32)>,
+    compression: Option<i32>,
+    payload_buf: &mut BytesMut,
+    write_buf: &mut BytesMut,
+) -> Result<(), NetworkError> {
+    let cx = (x.floor() as i32) >> 4;
+    let cz = (z.floor() as i32) >> 4;
+    if (cx, cz) != *last_chunk_pos {
+        *last_chunk_pos = (cx, cz);
+        let stream_radius = (config.gameplay.view_distance as i32).min(6);
+        stream_chunks_around(
+            stream,
+            world,
+            cx,
+            cz,
+            stream_radius,
+            sent_chunks,
+            compression,
+            payload_buf,
+            write_buf,
+        )
+        .await?;
+        stream.flush().await?;
+    }
+    Ok(())
 }
 
 fn extract_frame(buf: &mut BytesMut, compressed: bool) -> Result<Option<BytesMut>, NetworkError> {

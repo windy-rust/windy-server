@@ -789,7 +789,10 @@ dependencies = [
 name = "windy-commands"
 version = "0.1.0"
 dependencies = [
- "thiserror",
+ "bytes",
+ "tokio",
+ "windy-entities",
+ "windy-protocol",
 ]
 
 [[package]]
@@ -845,7 +848,9 @@ dependencies = [
  "tokio",
  "tracing",
  "windy-authentication",
+ "windy-blocks",
  "windy-chunks",
+ "windy-commands",
  "windy-config",
  "windy-entities",
  "windy-protocol",
