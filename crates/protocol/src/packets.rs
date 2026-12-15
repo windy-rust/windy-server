@@ -434,17 +434,15 @@ pub fn encode_spawn_player_entity(
 ) {
     buf.write_varint(entity_id);
     buf.write_uuid(uuid);
-    buf.write_varint(148);
+    buf.write_varint(151);
     buf.write_f64_be(x);
     buf.write_f64_be(y);
     buf.write_f64_be(z);
+    buf.write_u8_val(0);
     buf.write_u8_val(angle_to_byte(pitch));
     buf.write_u8_val(angle_to_byte(yaw));
     buf.write_u8_val(angle_to_byte(yaw));
     buf.write_varint(0);
-    buf.write_u16_be(0);
-    buf.write_u16_be(0);
-    buf.write_u16_be(0);
 }
 
 pub fn encode_entity_position_sync(
