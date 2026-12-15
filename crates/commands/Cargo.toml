@@ -1,0 +1,8 @@
+[package]
+name = "windy-commands"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "windy-network"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+tokio.workspace = true
+bytes.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+windy-config = { path = "../config" }
+windy-protocol = { path = "../protocol" }

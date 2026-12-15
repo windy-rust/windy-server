@@ -1,15 +1,48 @@
 [workspace]
-members = ["crates/protocol", "crates/network", "crates/world", "crates/core"]
 resolver = "2"
+members = [
+    "crates/core",
+    "crates/network",
+    "crates/protocol",
+    "crates/authentication",
+    "crates/world",
+    "crates/chunks",
+    "crates/blocks",
+    "crates/items",
+    "crates/entities",
+    "crates/physics",
+    "crates/scheduler",
+    "crates/storage",
+    "crates/plugins",
+    "crates/plugin_api",
+    "crates/commands",
+    "crates/config",
+]
 
 [workspace.package]
 version = "0.1.0"
-edition = "2024"
-license = "MIT"
+edition = "2021"
 authors = ["w1se"]
+license = "MIT"
+repository = "https://github.com/windy-rust/windy-server"
 
 [workspace.dependencies]
-thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "signal", "time", "sync"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+tokio = { version = "1.42", features = ["full"] }
+bytes = "1.9"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1.11", features = ["v3", "v4", "serde"] }
+dashmap = "6.1"
+crossbeam-channel = "0.5"
+flate2 = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

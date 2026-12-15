@@ -1,0 +1,90 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("toml parse error: {0}")]
+    Parse(#[from] toml::de::Error),
+    #[error("toml serialize error: {0}")]
+    Serialize(#[from] toml::ser::Error),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServerConfig {
+    pub network: NetworkConfig,
+    pub gameplay: GameplayConfig,
+    pub status: StatusConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetworkConfig {
+    pub bind_address: String,
+    pub port: u16,
+    pub max_players: usize,
+    pub compression_threshold: i32,
+    pub online_mode: bool,
+    pub read_buffer_size: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameplayConfig {
+    pub target_tps: u64,
+    pub view_distance: u8,
+    pub simulation_distance: u8,
+    pub world_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatusConfig {
+    pub motd: String,
+    pub version_name: String,
+    pub protocol_version: i32,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            network: NetworkConfig {
+                bind_address: "0.0.0.0".to_string(),
+                port: 25565,
+                max_players: 100,
+                compression_threshold: 256,
+                online_mode: false,
+                read_buffer_size: 8192,
+            },
+            gameplay: GameplayConfig {
+                target_tps: 20,
+                view_distance: 10,
+                simulation_distance: 8,
+                world_name: "world".to_string(),
+            },
+            status: StatusConfig {
+                motd: "Windy-Core Server [1.21.11]".to_string(),
+                version_name: "1.21.11".to_string(),
+                protocol_version: 773,
+            },
+        }
+    }
+}
+
+impl ServerConfig {
+    pub fn load_or_create<P: AsRef<Path>>(path: P) -> Result<Self, ConfigError> {
+        let path_ref = path.as_ref();
+        if !path_ref.exists() {
+            if let Some(parent) = path_ref.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let default_cfg = Self::default();
+            let serialized = toml::to_string_pretty(&default_cfg)?;
+            fs::write(path_ref, serialized)?;
+            return Ok(default_cfg);
+        }
+        let raw = fs::read_to_string(path_ref)?;
+        let parsed = toml::from_str(&raw)?;
+        Ok(parsed)
+    }
+}

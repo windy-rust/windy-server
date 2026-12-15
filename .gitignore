@@ -1,1 +1,5 @@
-/target/
+/target
+/config/*.toml
+/world
+**/*.rs.bk
+.DS_Store
