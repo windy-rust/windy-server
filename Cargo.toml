@@ -39,6 +39,7 @@ uuid = { version = "1.11", features = ["v3", "v4", "serde"] }
 dashmap = "6.1"
 crossbeam-channel = "0.5"
 flate2 = "1.0"
+md-5 = "0.10"
 
 [profile.release]
 opt-level = 3

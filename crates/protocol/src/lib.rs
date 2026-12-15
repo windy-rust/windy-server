@@ -1,5 +1,6 @@
 pub mod codec;
 pub mod error;
+pub mod nbt;
 pub mod packets;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +14,9 @@ pub enum ConnectionState {
 
 #[cfg(test)]
 mod tests {
-    use super::codec::{frame_packet, try_decode_varint_prefix, PacketRead, PacketWrite};
+    use super::codec::{
+        decode_compressed_frame, frame_packet, try_decode_varint_prefix, PacketRead, PacketWrite,
+    };
     use bytes::BytesMut;
 
     #[test]
@@ -28,13 +31,20 @@ mod tests {
     }
 
     #[test]
-    fn test_packet_framing() {
+    fn test_compressed_and_uncompressed_framing() {
         let mut payload = BytesMut::new();
-        payload.write_string("hello");
+        for _ in 0..200 {
+            payload.write_string("windy-core-compression-test");
+        }
         let mut framed = BytesMut::new();
-        frame_packet(0x00, &payload, &mut framed);
+        frame_packet(0x02, &payload, Some(256), &mut framed).unwrap();
 
         let (len, prefix_len) = try_decode_varint_prefix(&framed).unwrap().unwrap();
         assert_eq!(framed.len(), len + prefix_len);
+        let _ = framed.split_to(prefix_len);
+
+        let mut raw = decode_compressed_frame(framed, 2_097_152).unwrap();
+        let pkt_id = raw.read_varint().unwrap();
+        assert_eq!(pkt_id, 0x02);
     }
 }

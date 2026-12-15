@@ -16,6 +16,8 @@ pub enum ProtocolError {
     InvalidState(i32),
     #[error("packet length {0} exceeds limit {1}")]
     PacketTooLarge(usize, usize),
+    #[error("compression error: {0}")]
+    Compression(#[from] std::io::Error),
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("unknown packet id {0:#04x} in state {1:?}")]
