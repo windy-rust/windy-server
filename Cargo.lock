@@ -810,6 +810,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windy-config",
+ "windy-entities",
  "windy-network",
  "windy-protocol",
  "windy-world",
@@ -819,7 +820,13 @@ dependencies = [
 name = "windy-entities"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "dashmap",
+ "parking_lot",
  "thiserror",
+ "tokio",
+ "uuid",
+ "windy-authentication",
 ]
 
 [[package]]
@@ -840,6 +847,7 @@ dependencies = [
  "windy-authentication",
  "windy-chunks",
  "windy-config",
+ "windy-entities",
  "windy-protocol",
  "windy-world",
 ]

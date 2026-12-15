@@ -387,3 +387,101 @@ pub fn encode_game_event(event: u8, value: f32, buf: &mut BytesMut) {
 pub fn encode_keep_alive(id: i64, buf: &mut BytesMut) {
     buf.write_i64_be(id);
 }
+
+pub fn encode_player_info_add(profiles: &[&GameProfile], buf: &mut BytesMut) {
+    let actions: u8 = 0x01 | 0x08 | 0x10 | 0x20;
+    buf.write_u8_val(actions);
+    buf.write_varint(profiles.len() as i32);
+    for profile in profiles {
+        buf.write_uuid(profile.uuid);
+        buf.write_string(&profile.username);
+        buf.write_varint(profile.properties.len() as i32);
+        for prop in &profile.properties {
+            buf.write_string(&prop.name);
+            buf.write_string(&prop.value);
+            match &prop.signature {
+                Some(sig) => {
+                    buf.write_bool(true);
+                    buf.write_string(sig);
+                }
+                None => {
+                    buf.write_bool(false);
+                }
+            }
+        }
+        buf.write_bool(true);
+        buf.write_varint(0);
+        buf.write_bool(false);
+    }
+}
+
+pub fn encode_player_info_remove(uuids: &[Uuid], buf: &mut BytesMut) {
+    buf.write_varint(uuids.len() as i32);
+    for &id in uuids {
+        buf.write_uuid(id);
+    }
+}
+
+pub fn encode_spawn_player_entity(
+    entity_id: i32,
+    uuid: Uuid,
+    x: f64,
+    y: f64,
+    z: f64,
+    yaw: f32,
+    pitch: f32,
+    buf: &mut BytesMut,
+) {
+    buf.write_varint(entity_id);
+    buf.write_uuid(uuid);
+    buf.write_varint(148);
+    buf.write_f64_be(x);
+    buf.write_f64_be(y);
+    buf.write_f64_be(z);
+    buf.write_u8_val(angle_to_byte(pitch));
+    buf.write_u8_val(angle_to_byte(yaw));
+    buf.write_u8_val(angle_to_byte(yaw));
+    buf.write_varint(0);
+    buf.write_u16_be(0);
+    buf.write_u16_be(0);
+    buf.write_u16_be(0);
+}
+
+pub fn encode_entity_position_sync(
+    entity_id: i32,
+    x: f64,
+    y: f64,
+    z: f64,
+    yaw: f32,
+    pitch: f32,
+    on_ground: bool,
+    buf: &mut BytesMut,
+) {
+    buf.write_varint(entity_id);
+    buf.write_f64_be(x);
+    buf.write_f64_be(y);
+    buf.write_f64_be(z);
+    buf.write_f64_be(0.0);
+    buf.write_f64_be(0.0);
+    buf.write_f64_be(0.0);
+    buf.write_f32_be(yaw);
+    buf.write_f32_be(pitch);
+    buf.write_bool(on_ground);
+}
+
+pub fn encode_rotate_head(entity_id: i32, yaw: f32, buf: &mut BytesMut) {
+    buf.write_varint(entity_id);
+    buf.write_u8_val(angle_to_byte(yaw));
+}
+
+pub fn encode_remove_entities(entity_ids: &[i32], buf: &mut BytesMut) {
+    buf.write_varint(entity_ids.len() as i32);
+    for &id in entity_ids {
+        buf.write_varint(id);
+    }
+}
+
+#[inline]
+fn angle_to_byte(degrees: f32) -> u8 {
+    ((degrees.rem_euclid(360.0) / 360.0) * 256.0) as u8
+}

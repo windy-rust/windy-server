@@ -5,4 +5,10 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+bytes.workspace = true
+dashmap.workspace = true
+parking_lot = "0.12"
 thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+windy-authentication = { path = "../authentication" }
