@@ -26,8 +26,8 @@ use windy_protocol::ConnectionState;
 use windy_world::World;
 
 const MAX_PACKET_SIZE: usize = 2_097_152;
-const CLIENTBOUND_PLAY_CHUNK_BATCH_FINISHED_ID: i32 = 0x0C;
-const CLIENTBOUND_PLAY_CHUNK_BATCH_START_ID: i32 = 0x0D;
+const CLIENTBOUND_PLAY_CHUNK_BATCH_FINISHED_ID: i32 = 0x0B;
+const CLIENTBOUND_PLAY_CHUNK_BATCH_START_ID: i32 = 0x0C;
 const CLIENTBOUND_PLAY_GAME_EVENT_ID: i32 = 0x26;
 const CLIENTBOUND_PLAY_KEEP_ALIVE_ID: i32 = 0x2B;
 const CLIENTBOUND_PLAY_CHUNK_DATA_ID: i32 = 0x2C;
@@ -270,8 +270,10 @@ async fn handle_connection(
                             if handshake.protocol_version != config.status.protocol_version {
                                 payload_buf.clear();
                                 let msg = format!(
-                                    "Outdated client/server! Required protocol {} ({})",
-                                    config.status.protocol_version, config.status.version_name
+                                    "Outdated client/server! Client protocol {}, required {} ({})",
+                                    handshake.protocol_version,
+                                    config.status.protocol_version,
+                                    config.status.version_name
                                 );
                                 encode_login_disconnect(&msg, &mut payload_buf);
                                 send_packet(&mut stream, 0x00, &payload_buf, None, &mut write_buf)

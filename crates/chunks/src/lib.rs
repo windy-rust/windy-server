@@ -4,7 +4,6 @@ use bytes::{BufMut, BytesMut};
 use palette::{pack_indices, PalettedContainer, SECTION_VOLUME};
 use windy_blocks::BlockStateId;
 use windy_protocol::codec::PacketWrite;
-use windy_protocol::nbt::NetworkNbtWriter;
 
 pub const WORLD_MIN_Y: i32 = -64;
 pub const WORLD_HEIGHT: i32 = 384;
@@ -128,13 +127,12 @@ impl ChunkColumn {
         buf.write_i32_be(self.z);
 
         let heightmap_longs = self.compute_motion_blocking_heightmap();
-        let mut nbt_buf = BytesMut::with_capacity(340);
-        {
-            let mut nbt = NetworkNbtWriter::begin_root_compound(&mut nbt_buf);
-            nbt.write_long_array("MOTION_BLOCKING", &heightmap_longs);
-            nbt.finish();
+        buf.write_varint(1);
+        buf.write_varint(4);
+        buf.write_varint(heightmap_longs.len() as i32);
+        for &val in &heightmap_longs {
+            buf.put_u64(val);
         }
-        buf.extend_from_slice(&nbt_buf);
 
         let mut sections_data = BytesMut::with_capacity(16384);
         for section in &self.sections {

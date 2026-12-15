@@ -65,7 +65,7 @@ impl Default for ServerConfig {
             status: StatusConfig {
                 motd: "Windy-Core Server [1.21.11]".to_string(),
                 version_name: "1.21.11".to_string(),
-                protocol_version: 773,
+                protocol_version: 774,
             },
         }
     }

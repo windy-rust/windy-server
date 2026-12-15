@@ -72,7 +72,6 @@ impl PalettedContainer {
             Self::Single(val) => {
                 buf.write_u8_val(0);
                 buf.write_varint(*val as i32);
-                buf.write_varint(0);
             }
             Self::Indirect {
                 bits_per_entry,
@@ -84,7 +83,6 @@ impl PalettedContainer {
                 for &entry in palette {
                     buf.write_varint(entry as i32);
                 }
-                buf.write_varint(data.len() as i32);
                 for &word in data {
                     buf.put_u64(word);
                 }
@@ -94,7 +92,6 @@ impl PalettedContainer {
                 data,
             } => {
                 buf.write_u8_val(*bits_per_entry);
-                buf.write_varint(data.len() as i32);
                 for &word in data {
                     buf.put_u64(word);
                 }

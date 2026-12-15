@@ -294,14 +294,16 @@ pub fn build_minimal_registries(out_packets: &mut Vec<(i32, BytesMut)>) {
     encode_registry_data("minecraft:damage_type", &dmg_entries, &mut dmg_buf);
     out_packets.push((0x07, dmg_buf));
 
-    let simple_registries: [(&str, &str); 7] = [
+    let simple_registries: [(&str, &str); 9] = [
         ("minecraft:painting_variant", "minecraft:kebab"),
         ("minecraft:wolf_variant", "minecraft:pale"),
+        ("minecraft:wolf_sound_variant", "minecraft:classic"),
         ("minecraft:cat_variant", "minecraft:tabby"),
         ("minecraft:chicken_variant", "minecraft:temperate"),
         ("minecraft:cow_variant", "minecraft:temperate"),
         ("minecraft:frog_variant", "minecraft:temperate"),
         ("minecraft:pig_variant", "minecraft:temperate"),
+        ("minecraft:zombie_nautilus_variant", "minecraft:temperate"),
     ];
 
     for (reg_id, entry_id) in simple_registries {
