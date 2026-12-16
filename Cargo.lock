@@ -791,6 +791,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "tokio",
+ "tracing",
  "windy-config",
  "windy-entities",
  "windy-protocol",
@@ -814,6 +815,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windy-commands",
  "windy-config",
  "windy-entities",
  "windy-network",

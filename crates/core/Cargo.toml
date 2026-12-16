@@ -14,3 +14,4 @@ windy-network = { path = "../network" }
 windy-protocol = { path = "../protocol" }
 windy-world = { path = "../world" }
 windy-entities = { path = "../entities" }
+windy-commands = { path = "../commands" }

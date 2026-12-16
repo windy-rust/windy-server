@@ -1,7 +1,8 @@
 use bytes::Bytes;
 use dashmap::DashMap;
 use parking_lot::RwLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use windy_authentication::GameProfile;
@@ -35,10 +36,130 @@ impl Default for EntityTransform {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlayerEquipment {
+    pub mainhand: i32,
+    pub offhand: i32,
+    pub boots: i32,
+    pub leggings: i32,
+    pub chestplate: i32,
+    pub helmet: i32,
+}
+
+impl PlayerEquipment {
+    pub fn as_slot_pairs(&self) -> [(u8, i32); 6] {
+        [
+            (0, self.mainhand),
+            (1, self.offhand),
+            (2, self.boots),
+            (3, self.leggings),
+            (4, self.chestplate),
+            (5, self.helmet),
+        ]
+    }
+}
+
+pub struct ServerMetrics {
+    tick_durations_us: RwLock<VecDeque<u64>>,
+    pub total_ticks: AtomicU64,
+    pub watchdog_warnings: AtomicU64,
+    pub rate_limited_kicks: AtomicU64,
+    pub effective_view_distance: AtomicU8,
+}
+
+impl ServerMetrics {
+    pub fn new(initial_view_distance: u8) -> Self {
+        Self {
+            tick_durations_us: RwLock::new(VecDeque::with_capacity(1200)),
+            total_ticks: AtomicU64::new(0),
+            watchdog_warnings: AtomicU64::new(0),
+            rate_limited_kicks: AtomicU64::new(0),
+            effective_view_distance: AtomicU8::new(initial_view_distance),
+        }
+    }
+
+    pub fn record_tick(&self, duration_us: u64) {
+        self.total_ticks.fetch_add(1, Ordering::Relaxed);
+        let mut history = self.tick_durations_us.write();
+        if history.len() >= 1200 {
+            history.pop_front();
+        }
+        history.push_back(duration_us);
+    }
+
+    pub fn snapshot(&self, target_tps: u32) -> MetricsSnapshot {
+        let history = self.tick_durations_us.read();
+        if history.is_empty() {
+            let tps = target_tps as f64;
+            return MetricsSnapshot {
+                tps_1s: tps,
+                tps_10s: tps,
+                tps_60s: tps,
+                mspt_avg: 0.0,
+                mspt_p95: 0.0,
+                mspt_max: 0.0,
+                total_ticks: self.total_ticks.load(Ordering::Relaxed),
+                watchdog_warnings: self.watchdog_warnings.load(Ordering::Relaxed),
+                rate_limited_kicks: self.rate_limited_kicks.load(Ordering::Relaxed),
+                effective_view_distance: self.effective_view_distance.load(Ordering::Relaxed),
+            };
+        }
+
+        let target_interval_us = 1_000_000.0 / (target_tps.max(1) as f64);
+        let calc_tps = |window: usize| -> f64 {
+            let count = history.len().min(window);
+            if count == 0 {
+                return target_tps as f64;
+            }
+            let sum_us: u64 = history.iter().rev().take(count).sum();
+            let avg_us = (sum_us as f64) / (count as f64);
+            let effective_us = avg_us.max(target_interval_us);
+            (1_000_000.0 / effective_us).min(target_tps as f64)
+        };
+
+        let mut sorted: Vec<u64> = history.iter().copied().collect();
+        sorted.sort_unstable();
+        let sum_all: u64 = sorted.iter().sum();
+        let mspt_avg = (sum_all as f64 / sorted.len() as f64) / 1000.0;
+        let p95_idx = ((sorted.len() as f64 * 0.95) as usize).min(sorted.len() - 1);
+        let mspt_p95 = (sorted[p95_idx] as f64) / 1000.0;
+        let mspt_max = (*sorted.last().unwrap_or(&0) as f64) / 1000.0;
+
+        MetricsSnapshot {
+            tps_1s: calc_tps(target_tps as usize),
+            tps_10s: calc_tps((target_tps * 10) as usize),
+            tps_60s: calc_tps((target_tps * 60) as usize),
+            mspt_avg,
+            mspt_p95,
+            mspt_max,
+            total_ticks: self.total_ticks.load(Ordering::Relaxed),
+            watchdog_warnings: self.watchdog_warnings.load(Ordering::Relaxed),
+            rate_limited_kicks: self.rate_limited_kicks.load(Ordering::Relaxed),
+            effective_view_distance: self.effective_view_distance.load(Ordering::Relaxed),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MetricsSnapshot {
+    pub tps_1s: f64,
+    pub tps_10s: f64,
+    pub tps_60s: f64,
+    pub mspt_avg: f64,
+    pub mspt_p95: f64,
+    pub mspt_max: f64,
+    pub total_ticks: u64,
+    pub watchdog_warnings: u64,
+    pub rate_limited_kicks: u64,
+    pub effective_view_distance: u8,
+}
+
 pub struct PlayerSession {
     pub entity_id: i32,
     pub profile: GameProfile,
     pub transform: RwLock<EntityTransform>,
+    pub equipment: RwLock<PlayerEquipment>,
+    pub hotbar_items: RwLock<[i32; 9]>,
     pub held_slot: AtomicU8,
     pub gamemode: AtomicU8,
     pub sneaking: AtomicBool,
@@ -46,6 +167,8 @@ pub struct PlayerSession {
     pub fall_flying: AtomicBool,
     pub swimming: AtomicBool,
     pub ping_ms: AtomicU32,
+    pub last_keep_alive_id: AtomicI64,
+    pub kick_flag: AtomicBool,
     pub tx: mpsc::UnboundedSender<OutboundPacket>,
 }
 
@@ -59,7 +182,10 @@ impl PlayerSession {
     }
 
     pub fn set_held_slot(&self, slot: u8) {
-        self.held_slot.store(slot, Ordering::Relaxed);
+        let clamped = slot.min(8);
+        self.held_slot.store(clamped, Ordering::Relaxed);
+        let item = self.hotbar_items.read()[clamped as usize];
+        self.equipment.write().mainhand = item;
     }
 
     pub fn get_gamemode(&self) -> u8 {
@@ -103,18 +229,6 @@ impl PlayerSession {
             5
         } else {
             0
-        }
-    }
-
-    pub fn held_item_protocol_id(&self) -> i32 {
-        match self.get_held_slot() {
-            0 => 14,
-            1 => 15,
-            2 => 1,
-            3 => 22,
-            4 => 23,
-            5 => 104,
-            _ => 0,
         }
     }
 }

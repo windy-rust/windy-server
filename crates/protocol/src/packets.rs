@@ -1,7 +1,7 @@
 use crate::codec::{PacketRead, PacketWrite};
 use crate::error::ProtocolError;
 use crate::nbt::NetworkNbtWriter;
-use bytes::BytesMut;
+use bytes::{BufMut, BytesMut};
 use serde::Serialize;
 use uuid::Uuid;
 use windy_authentication::GameProfile;
@@ -133,6 +133,10 @@ pub fn encode_login_success(profile: &GameProfile, buf: &mut BytesMut) {
 pub fn encode_login_disconnect(reason: &str, buf: &mut BytesMut) {
     let payload = serde_json::json!({ "text": reason }).to_string();
     buf.write_string(&payload);
+}
+
+pub fn encode_play_disconnect(reason: &str, buf: &mut BytesMut) {
+    write_colored_nbt_text(reason, buf);
 }
 
 pub fn encode_clientbound_known_packs(version: &str, buf: &mut BytesMut) {
@@ -384,6 +388,12 @@ pub fn encode_game_event(event: u8, value: f32, buf: &mut BytesMut) {
     buf.write_f32_be(value);
 }
 
+pub fn encode_set_time(world_age: i64, time_of_day: i64, tick_day_time: bool, buf: &mut BytesMut) {
+    buf.write_i64_be(world_age);
+    buf.write_i64_be(time_of_day);
+    buf.write_bool(tick_day_time);
+}
+
 pub fn encode_player_abilities(gamemode: u8, buf: &mut BytesMut) {
     let (flags, fly_speed) = match gamemode {
         1 => (0x01 | 0x02 | 0x04 | 0x08, 0.05f32),
@@ -487,13 +497,40 @@ pub fn encode_entity_metadata(entity_id: i32, flags: u8, pose: i32, buf: &mut By
     buf.write_u8_val(0xFF);
 }
 
-pub fn encode_entity_equipment_mainhand(entity_id: i32, item_id: i32, buf: &mut BytesMut) {
+pub fn encode_entity_equipment_all(entity_id: i32, slots: &[(u8, i32); 6], buf: &mut BytesMut) {
     buf.write_varint(entity_id);
-    buf.write_u8_val(0);
-    if item_id <= 0 {
+    for (idx, (slot_id, item_id)) in slots.iter().enumerate() {
+        let is_last = idx + 1 == slots.len();
+        let slot_byte = if is_last { *slot_id } else { *slot_id | 0x80 };
+        buf.write_u8_val(slot_byte);
+        write_slot_item(*item_id, 1, buf);
+    }
+}
+
+pub fn encode_set_player_inventory(slot: i32, item_id: i32, count: i32, buf: &mut BytesMut) {
+    buf.write_varint(slot);
+    write_slot_item(item_id, count, buf);
+}
+
+pub fn encode_container_set_slot(
+    window_id: i32,
+    state_id: i32,
+    slot: i16,
+    item_id: i32,
+    count: i32,
+    buf: &mut BytesMut,
+) {
+    buf.write_varint(window_id);
+    buf.write_varint(state_id);
+    buf.put_i16(slot);
+    write_slot_item(item_id, count, buf);
+}
+
+fn write_slot_item(item_id: i32, count: i32, buf: &mut BytesMut) {
+    if item_id <= 0 || count <= 0 {
         buf.write_varint(0);
     } else {
-        buf.write_varint(1);
+        buf.write_varint(count);
         buf.write_varint(item_id);
         buf.write_varint(0);
         buf.write_varint(0);
@@ -514,11 +551,10 @@ pub fn encode_entity_position_sync(
     buf.write_f64_be(x);
     buf.write_f64_be(y);
     buf.write_f64_be(z);
-    buf.write_f64_be(0.0);
-    buf.write_f64_be(0.0);
-    buf.write_f64_be(0.0);
-    buf.write_f32_be(yaw);
-    buf.write_f32_be(pitch);
+    let yaw_byte = ((yaw.rem_euclid(360.0) / 360.0) * 256.0) as u8;
+    let pitch_byte = ((pitch.rem_euclid(360.0) / 360.0) * 256.0) as u8;
+    buf.write_u8_val(yaw_byte);
+    buf.write_u8_val(pitch_byte);
     buf.write_bool(on_ground);
 }
 
@@ -543,19 +579,194 @@ pub fn encode_block_changed_ack(sequence: i32, buf: &mut BytesMut) {
     buf.write_varint(sequence);
 }
 
-pub fn encode_system_chat(text: &str, overlay: bool, buf: &mut BytesMut) {
+#[derive(Debug, Clone)]
+struct TextSegment {
+    text: String,
+    color: Option<String>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    underlined: Option<bool>,
+    strikethrough: Option<bool>,
+    obfuscated: Option<bool>,
+}
+
+fn parse_colored_segments(input: &str) -> Vec<TextSegment> {
+    let mut segments = Vec::new();
+    let mut current_text = String::new();
+    let mut color: Option<String> = None;
+    let mut bold: Option<bool> = None;
+    let mut italic: Option<bool> = None;
+    let mut underlined: Option<bool> = None;
+    let mut strikethrough: Option<bool> = None;
+    let mut obfuscated: Option<bool> = None;
+
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+
+    while i < chars.len() {
+        if (chars[i] == '&' || chars[i] == '§') && i + 1 < chars.len() {
+            if chars[i + 1] == '#' && i + 7 < chars.len() {
+                let hex_str: String = chars[i + 2..i + 8].iter().collect();
+                if hex_str.chars().all(|c| c.is_ascii_hexdigit()) {
+                    if !current_text.is_empty() {
+                        segments.push(TextSegment {
+                            text: std::mem::take(&mut current_text),
+                            color: color.clone(),
+                            bold,
+                            italic,
+                            underlined,
+                            strikethrough,
+                            obfuscated,
+                        });
+                    }
+                    color = Some(format!("#{}", hex_str.to_ascii_lowercase()));
+                    bold = None;
+                    italic = None;
+                    underlined = None;
+                    strikethrough = None;
+                    obfuscated = None;
+                    i += 8;
+                    continue;
+                }
+            }
+
+            let code = chars[i + 1].to_ascii_lowercase();
+            let matched_color = match code {
+                '0' => Some("black"),
+                '1' => Some("dark_blue"),
+                '2' => Some("dark_green"),
+                '3' => Some("dark_aqua"),
+                '4' => Some("dark_red"),
+                '5' => Some("dark_purple"),
+                '6' => Some("gold"),
+                '7' => Some("gray"),
+                '8' => Some("dark_gray"),
+                '9' => Some("blue"),
+                'a' => Some("green"),
+                'b' => Some("aqua"),
+                'c' => Some("red"),
+                'd' => Some("light_purple"),
+                'e' => Some("yellow"),
+                'f' => Some("white"),
+                _ => None,
+            };
+
+            if let Some(c_name) = matched_color {
+                if !current_text.is_empty() {
+                    segments.push(TextSegment {
+                        text: std::mem::take(&mut current_text),
+                        color: color.clone(),
+                        bold,
+                        italic,
+                        underlined,
+                        strikethrough,
+                        obfuscated,
+                    });
+                }
+                color = Some(c_name.to_string());
+                bold = None;
+                italic = None;
+                underlined = None;
+                strikethrough = None;
+                obfuscated = None;
+                i += 2;
+                continue;
+            }
+
+            let is_format = matches!(code, 'k' | 'l' | 'm' | 'n' | 'o' | 'r');
+            if is_format {
+                if !current_text.is_empty() {
+                    segments.push(TextSegment {
+                        text: std::mem::take(&mut current_text),
+                        color: color.clone(),
+                        bold,
+                        italic,
+                        underlined,
+                        strikethrough,
+                        obfuscated,
+                    });
+                }
+                match code {
+                    'k' => obfuscated = Some(true),
+                    'l' => bold = Some(true),
+                    'm' => strikethrough = Some(true),
+                    'n' => underlined = Some(true),
+                    'o' => italic = Some(true),
+                    'r' => {
+                        color = Some("white".to_string());
+                        bold = Some(false);
+                        italic = Some(false);
+                        underlined = Some(false);
+                        strikethrough = Some(false);
+                        obfuscated = Some(false);
+                    }
+                    _ => {}
+                }
+                i += 2;
+                continue;
+            }
+        }
+
+        current_text.push(chars[i]);
+        i += 1;
+    }
+
+    if !current_text.is_empty() || segments.is_empty() {
+        segments.push(TextSegment {
+            text: current_text,
+            color,
+            bold,
+            italic,
+            underlined,
+            strikethrough,
+            obfuscated,
+        });
+    }
+
+    segments
+}
+
+pub fn write_colored_nbt_text(text: &str, buf: &mut BytesMut) {
+    let segments = parse_colored_segments(text);
     let mut nbt = NetworkNbtWriter::begin_root_compound(buf);
-    nbt.write_string("text", text);
+    nbt.write_string("text", "");
+    nbt.begin_list("extra", 10, segments.len() as i32);
+    for seg in segments {
+        nbt.write_string("text", &seg.text);
+        if let Some(ref c) = seg.color {
+            nbt.write_string("color", c);
+        }
+        if let Some(b) = seg.bold {
+            nbt.write_byte("bold", u8::from(b));
+        }
+        if let Some(it) = seg.italic {
+            nbt.write_byte("italic", u8::from(it));
+        }
+        if let Some(un) = seg.underlined {
+            nbt.write_byte("underlined", u8::from(un));
+        }
+        if let Some(st) = seg.strikethrough {
+            nbt.write_byte("strikethrough", u8::from(st));
+        }
+        if let Some(ob) = seg.obfuscated {
+            nbt.write_byte("obfuscated", u8::from(ob));
+        }
+        nbt.end_compound();
+    }
     nbt.finish();
+}
+
+pub fn encode_system_chat(text: &str, overlay: bool, buf: &mut BytesMut) {
+    write_colored_nbt_text(text, buf);
     buf.write_bool(overlay);
 }
 
 pub fn encode_command_tree(buf: &mut BytesMut) {
-    buf.write_varint(13);
+    buf.write_varint(24);
 
     buf.write_u8_val(0x00);
-    buf.write_varint(7);
-    for idx in 1..=7 {
+    buf.write_varint(11);
+    for idx in 1..=11 {
         buf.write_varint(idx);
     }
 
@@ -581,32 +792,61 @@ pub fn encode_command_tree(buf: &mut BytesMut) {
 
     buf.write_u8_val(0x01);
     buf.write_varint(1);
-    buf.write_varint(8);
+    buf.write_varint(12);
     buf.write_string("gamemode");
 
     buf.write_u8_val(0x01);
     buf.write_varint(2);
-    buf.write_varint(9);
-    buf.write_varint(12);
+    buf.write_varint(14);
+    buf.write_varint(17);
     buf.write_string("tp");
+
+    buf.write_u8_val(0x01);
+    buf.write_varint(1);
+    buf.write_varint(18);
+    buf.write_string("say");
+
+    buf.write_u8_val(0x01);
+    buf.write_varint(1);
+    buf.write_varint(19);
+    buf.write_string("kick");
+
+    buf.write_u8_val(0x01);
+    buf.write_varint(1);
+    buf.write_varint(21);
+    buf.write_string("give");
+
+    buf.write_u8_val(0x01);
+    buf.write_varint(2);
+    buf.write_varint(22);
+    buf.write_varint(23);
+    buf.write_string("time");
+
+    buf.write_u8_val(0x02 | 0x04 | 0x10);
+    buf.write_varint(1);
+    buf.write_varint(13);
+    buf.write_string("mode");
+    buf.write_varint(5);
+    buf.write_varint(0);
+    buf.write_string("minecraft:ask_server");
 
     buf.write_u8_val(0x02 | 0x04 | 0x10);
     buf.write_varint(0);
-    buf.write_string("mode");
+    buf.write_string("player");
     buf.write_varint(5);
     buf.write_varint(0);
     buf.write_string("minecraft:ask_server");
 
     buf.write_u8_val(0x02);
     buf.write_varint(1);
-    buf.write_varint(10);
+    buf.write_varint(15);
     buf.write_string("x");
     buf.write_varint(3);
     buf.write_u8_val(0);
 
     buf.write_u8_val(0x02);
     buf.write_varint(1);
-    buf.write_varint(11);
+    buf.write_varint(16);
     buf.write_string("y");
     buf.write_varint(3);
     buf.write_u8_val(0);
@@ -620,6 +860,45 @@ pub fn encode_command_tree(buf: &mut BytesMut) {
     buf.write_u8_val(0x02 | 0x04 | 0x10);
     buf.write_varint(0);
     buf.write_string("target");
+    buf.write_varint(5);
+    buf.write_varint(0);
+    buf.write_string("minecraft:ask_server");
+
+    buf.write_u8_val(0x02 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("message");
+    buf.write_varint(5);
+    buf.write_varint(2);
+
+    buf.write_u8_val(0x02 | 0x04 | 0x10);
+    buf.write_varint(1);
+    buf.write_varint(20);
+    buf.write_string("player");
+    buf.write_varint(5);
+    buf.write_varint(0);
+    buf.write_string("minecraft:ask_server");
+
+    buf.write_u8_val(0x02 | 0x04);
+    buf.write_varint(0);
+    buf.write_string("reason");
+    buf.write_varint(5);
+    buf.write_varint(2);
+
+    buf.write_u8_val(0x02 | 0x04 | 0x10);
+    buf.write_varint(0);
+    buf.write_string("args");
+    buf.write_varint(5);
+    buf.write_varint(2);
+    buf.write_string("minecraft:ask_server");
+
+    buf.write_u8_val(0x01);
+    buf.write_varint(1);
+    buf.write_varint(23);
+    buf.write_string("set");
+
+    buf.write_u8_val(0x02 | 0x04 | 0x10);
+    buf.write_varint(0);
+    buf.write_string("value");
     buf.write_varint(5);
     buf.write_varint(0);
     buf.write_string("minecraft:ask_server");
