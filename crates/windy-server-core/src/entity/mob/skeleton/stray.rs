@@ -1,4 +1,5 @@
 use windy_server_data::BlockState;
+use windy_server_data::effect::StatusEffect;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::sound::Sound;
 use windy_server_util::math::position::BlockPos;
@@ -6,8 +7,14 @@ use std::sync::Arc;
 
 use crate::entity::{
     Entity, EntityBase,
-    mob::{Mob, MobEntity, skeleton::SkeletonEntityBase},
+    mob::{
+        Mob, MobEntity,
+        skeleton::SkeletonEntityBase,
+        spawn::{EntitySpawnReason, SpawnGroupData},
+    },
+    projectile::arrow::ArrowEntity,
 };
+use crate::world::World;
 
 pub struct StraySkeletonEntity {
     entity: Arc<SkeletonEntityBase>,
@@ -22,12 +29,42 @@ impl StraySkeletonEntity {
 }
 
 impl Mob for StraySkeletonEntity {
+    fn get_ambient_sound(&self) -> Option<Sound> {
+        self.get_entity().entity_type.ambient_sound
+    }
+
+    fn mob_ride_tick(&self) {
+        crate::entity::mob::copy_steered_vehicle_body_yaw(self);
+    }
+
+    fn finalize_spawn(
+        &self,
+        world: &Arc<World>,
+        _reason: EntitySpawnReason,
+        group_data: Option<SpawnGroupData>,
+    ) -> Option<SpawnGroupData> {
+        super::finalize_skeleton_spawn(self, world, group_data)
+    }
+
+    fn can_use_non_melee_weapon(&self, stack: &ItemStack) -> bool {
+        super::can_use_non_melee_weapon(stack)
+    }
+
+    fn get_preferred_weapon_type(&self) -> Option<&'static windy_server_data::tag::Tag> {
+        Some(&windy_server_data::tag::Item::MINECRAFT_SKELETON_PREFERRED_WEAPONS)
+    }
+
     fn wants_to_pick_up(&self, stack: &ItemStack) -> bool {
         super::wants_to_pick_up(self, stack)
     }
 
     fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {
         self.play_entity_sound(Sound::EntityStrayStep, 0.15, 1.0);
+    }
+
+    fn get_arrow(&self, arrow: ArrowEntity) -> ArrowEntity {
+        // Vanilla `Stray.getArrow`.
+        super::arrow_with_effect(arrow, &StatusEffect::SLOWNESS, 600)
     }
 
     fn get_mob_entity(&self) -> &MobEntity {

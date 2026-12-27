@@ -1,12 +1,17 @@
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::entity::EntityBase;
+use crate::entity::decoration::armor_stand::ArmorStandEntity;
+use crate::entity::living::LivingEntity;
 use windy_server_data::tag::Taggable;
+use windy_server_data::world::WorldEvent;
 use windy_server_data::{
     attributes::Attributes,
     particle::Particle,
     sound::{Sound, SoundCategory},
 };
+use windy_server_protocol::java::client::play::CEntityVelocity;
 use windy_server_util::math::vector3::Vector3;
 
 use crate::{
@@ -23,7 +28,6 @@ pub enum AttackType {
     Sweeping,
     Strong,
     Weak,
-    MaceSmash,
 }
 
 impl AttackType {
@@ -32,13 +36,8 @@ impl AttackType {
 
         let sprinting = entity.is_sprinting();
         let on_ground = entity.on_ground.load(Ordering::Relaxed);
-        let fall_distance = player.living_entity.fall_distance.load();
+        let fall_distance = player.living_entity.entity.fall_distance.load();
         let held_item = player.inventory().held_item();
-        let is_mace = held_item.item.id == windy_server_data::item::Item::MACE.id;
-
-        if is_mace && !on_ground && fall_distance > 1.5 {
-            return Self::MaceSmash;
-        }
 
         let sword = held_item.is_sword();
         let is_bedrock = matches!(player.client.as_ref(), ClientPlatform::Bedrock(_));
@@ -58,6 +57,115 @@ impl AttackType {
 
         if is_strong { Self::Strong } else { Self::Weak }
     }
+}
+
+/// Checks smash eligibility, rejecting stale fall distance after a ground-only packet.
+pub fn can_smash_attack(attacker: &LivingEntity) -> bool {
+    attacker.entity.fall_distance.load() > 1.5
+        && !attacker.entity.on_ground.load(Ordering::Relaxed)
+        && !attacker.entity.is_fall_flying()
+}
+
+/// Vanilla `MaceItem.getAttackDamageBonus`, before the enchantment part.
+pub fn mace_smash_damage_bonus(fall_distance: f64) -> f64 {
+    if fall_distance <= 3.0 {
+        4.0 * fall_distance
+    } else if fall_distance <= 8.0 {
+        2.0f64.mul_add(fall_distance - 3.0, 12.0)
+    } else {
+        22.0 + fall_distance - 8.0
+    }
+}
+
+/// Vanilla `MaceItem.knockback`: pushes everything near the victim away from it.
+pub fn mace_smash_knockback(world: &World, attacker: &dyn EntityBase, victim: &dyn EntityBase) {
+    let victim_entity = victim.get_entity();
+    world.sync_world_event(
+        WorldEvent::ParticlesSmashAttack,
+        victim_entity.get_on_pos(),
+        750,
+    );
+
+    let victim_pos = victim_entity.pos.load();
+    let heavy = attacker.get_entity().fall_distance.load() > 5.0;
+    let search_box = victim_entity.bounding_box.load().expand(3.5, 3.5, 3.5);
+    let nearby_entities = world.get_entities_at_box(&search_box).into_iter().chain(
+        world
+            .get_players_at_box(&search_box)
+            .into_iter()
+            .map(|player| player as Arc<dyn EntityBase>),
+    );
+
+    for nearby in nearby_entities {
+        let Some(nearby_living) = nearby.get_living_entity() else {
+            continue;
+        };
+        if !mace_smash_can_knockback(attacker, victim, nearby.as_ref()) {
+            continue;
+        }
+        let direction = nearby.get_entity().pos.load() - victim_pos;
+        let resistance = nearby_living.get_attribute_value(&Attributes::KNOCKBACK_RESISTANCE);
+        let power = (3.5 - direction.length())
+            * f64::from(0.7f32)
+            * if heavy { 2.0 } else { 1.0 }
+            * (1.0 - resistance);
+        if power > 0.0 {
+            let push = direction.normalize() * power;
+            let velocity = Vector3::new(push.x, f64::from(0.7f32), push.z);
+            let entity = nearby.get_entity();
+            if let Some(player) = nearby.get_player() {
+                player.set_velocity(entity.velocity.load() + velocity);
+            } else {
+                entity.add_velocity(velocity);
+            }
+        }
+    }
+}
+
+fn mace_smash_can_knockback(
+    attacker: &dyn EntityBase,
+    victim: &dyn EntityBase,
+    nearby: &dyn EntityBase,
+) -> bool {
+    let nearby_entity = nearby.get_entity();
+    let victim_entity = victim.get_entity();
+    if nearby.is_spectator()
+        || nearby_entity.entity_id == attacker.get_entity().entity_id
+        || nearby_entity.entity_id == victim_entity.entity_id
+        || attacker.is_allied_to(nearby)
+    {
+        return false;
+    }
+    // Vanilla checks the owner against the victim here, not the attacker.
+    if let Some(mob) = nearby.get_mob()
+        && mob.is_tamed()
+        && victim.get_living_entity().is_some()
+        && mob.get_owner_uuid() == Some(victim_entity.entity_uuid)
+    {
+        return false;
+    }
+    if nearby
+        .cast_any()
+        .downcast_ref::<ArmorStandEntity>()
+        .is_some_and(ArmorStandEntity::is_marker)
+    {
+        return false;
+    }
+    if victim_entity
+        .pos
+        .load()
+        .squared_distance_to_vec(&nearby_entity.pos.load())
+        > 3.5 * 3.5
+    {
+        return false;
+    }
+    !nearby.get_player().is_some_and(|player| {
+        player.is_creative()
+            && player
+                .abilities
+                .lock()
+                .is_ok_and(|abilities| abilities.flying)
+    })
 }
 
 /// Scales a knockback `strength` by a living entity's knockback resistance,
@@ -93,23 +201,65 @@ pub fn handle_knockback(attacker: &Entity, victim: &dyn EntityBase, strength: f6
     attacker.velocity.store(velocity.multiply(0.6, 1.0, 0.6));
 }
 
-/// End of vanilla `Player.causeExtraKnockback`: a hit player gets its knockback only for
-/// itself, and the server keeps the old movement.
+/// Vanilla `LivingEntity.causeExtraKnockback`: passes `strength` directly and damps the
+/// attacker's horizontal velocity only when `strength > 0`.
+pub fn cause_extra_knockback(
+    attacker: &Entity,
+    victim: &dyn EntityBase,
+    strength: f64,
+    damage: f32,
+) {
+    if strength <= 0.0 || victim.get_living_entity().is_none() {
+        return;
+    }
+    let resistance = victim.get_living_entity().map_or(0.0, |living| {
+        living.get_attribute_value(&Attributes::KNOCKBACK_RESISTANCE)
+    });
+    let yaw = attacker.yaw.load();
+    let x = f64::from(yaw.to_radians().sin());
+    let z = f64::from(-yaw.to_radians().cos());
+    let handled = victim
+        .get_mob()
+        .is_some_and(|mob| mob.mob_knockback(strength, x, z, Some(attacker), damage, false));
+    if !handled {
+        victim.get_entity().apply_knockback(
+            knockback_after_resistance(strength, resistance),
+            x,
+            z,
+            Some(attacker),
+        );
+    }
+    let velocity = attacker.velocity.load();
+    attacker.velocity.store(velocity.multiply(0.6, 1.0, 0.6));
+}
+
+/// End of vanilla `Player.causeExtraKnockback`: the player moving the victim, itself or its
+/// rider, gets the knockback, and the server keeps the old movement.
 pub fn sync_hit_player_velocity(victim: &dyn EntityBase, old_movement: Vector3<f64>) {
-    let Some(victim_player) = victim.get_player() else {
+    let controller = victim.get_controlling_passenger();
+    let controller = controller.as_deref().unwrap_or(victim);
+    let Some(player) = controller.get_player() else {
         return;
     };
     let entity = victim.get_entity();
     if !entity.sync_velocity.swap(false, Ordering::SeqCst) {
         return;
     }
-    if let Some(velocity) = victim_player.fire_velocity_event(entity.velocity.load()) {
-        victim_player.send_own_velocity(velocity);
+    if victim.get_player().is_some() {
+        if let Some(velocity) = player.fire_velocity_event(entity.velocity.load()) {
+            player.send_own_velocity(velocity);
+        }
+    } else {
+        player.try_send_client_packet(&CEntityVelocity::new(
+            entity.entity_id.into(),
+            entity.velocity.load(),
+        ));
     }
     entity.velocity.store(old_movement);
 }
 
-pub fn spawn_sweep_particle(attacker_entity: &Entity, world: &World, pos: &Vector3<f64>) {
+pub fn spawn_sweep_particle(attacker_entity: &Entity, world: &World) {
+    let pos = attacker_entity.pos.load();
     let yaw = attacker_entity.yaw.load();
     let d = -f64::from((yaw.to_radians()).sin());
     let e = f64::from((yaw.to_radians()).cos());
@@ -146,9 +296,6 @@ pub fn player_attack_sound(pos: &Vector3<f64>, world: &World, attack_type: Attac
         }
         AttackType::Weak => {
             world.play_sound(Sound::EntityPlayerAttackWeak, SoundCategory::Players, pos);
-        }
-        AttackType::MaceSmash => {
-            world.play_sound(Sound::ItemMaceSmashAir, SoundCategory::Players, pos);
         }
     }
 }
@@ -228,10 +375,13 @@ impl FallLocation {
         living: &crate::entity::living::LivingEntity,
         world: &World,
     ) -> Self {
-        let pos = living
-            .climbing_pos
-            .load()
-            .unwrap_or_else(|| living.entity.block_pos.load());
+        let Some(pos) = living.climbing_pos.load() else {
+            return if living.entity.is_in_water() {
+                Self::Water
+            } else {
+                Self::Generic
+            };
+        };
         let block = world.get_block(&pos);
         if block == &windy_server_data::Block::LADDER
             || block.has_tag(&windy_server_data::tag::Block::MINECRAFT_TRAPDOORS)
@@ -249,12 +399,8 @@ impl FallLocation {
             Self::TwistingVines
         } else if block == &windy_server_data::Block::SCAFFOLDING {
             Self::Scaffolding
-        } else if living.entity.is_in_water() {
-            Self::Water
-        } else if block.has_tag(&windy_server_data::tag::Block::MINECRAFT_CLIMBABLE) {
-            Self::OtherClimbable
         } else {
-            Self::Generic
+            Self::OtherClimbable
         }
     }
 }
@@ -264,7 +410,7 @@ pub struct CombatEntry {
     pub damage_type: windy_server_data::damage::DamageType,
     pub damage: f32,
     pub fall_location: Option<FallLocation>,
-    pub fall_distance: f32,
+    pub fall_distance: f64,
     pub timestamp: i64,
     pub source_id: Option<i32>,
     pub attacker_id: Option<i32>,
@@ -295,7 +441,7 @@ impl CombatTracker {
         &mut self,
         current_tick: i64,
         is_alive: bool,
-        fall_distance: f32,
+        fall_distance: f64,
         fall_location: FallLocation,
         damage_type: windy_server_data::damage::DamageType,
         damage: f32,
@@ -491,7 +637,7 @@ impl CombatTracker {
         let mut result = None;
         let mut alternative = None;
         let mut alt_damage = 0.0f32;
-        let mut best_fall = 0.0f32;
+        let mut best_fall = 0.0;
 
         for i in 0..self.entries.len() {
             let entry = &self.entries[i];
@@ -500,7 +646,7 @@ impl CombatTracker {
             let is_fake_fall = damage_type
                 .has_tag(&windy_server_data::tag::DamageType::MINECRAFT_ALWAYS_MOST_SIGNIFICANT_FALL);
             let fall_distance = if is_fake_fall {
-                f32::MAX
+                f64::MAX
             } else {
                 entry.fall_distance
             };

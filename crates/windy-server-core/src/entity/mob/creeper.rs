@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
+use windy_server_data::damage::DamageType;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::{
     entity::EntityType,
@@ -71,7 +72,10 @@ impl CreeperEntity {
             let target_selector = &mob_arc.mob_entity.target_selector;
 
             goal_selector.add_goal(1, Box::new(SwimGoal::default()));
-            goal_selector.add_goal(2, Box::new(CreeperIgniteGoal::new(mob_arc.clone())));
+            goal_selector.add_goal(
+                2,
+                Box::new(CreeperIgniteGoal::new(Arc::downgrade(&mob_arc))),
+            );
             fleeing::apply(goal_selector, CREEPER_FLEES);
             goal_selector.add_goal(4, Box::new(MeleeAttackGoal::new(1.0, false)));
             goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(0.8)));
@@ -111,7 +115,8 @@ impl CreeperEntity {
             .store(true, Ordering::Relaxed);
         let world = entity.world.load();
         let pos = entity.pos.load();
-        world.explode(
+        world.explode_from(
+            self,
             pos,
             radius * multiplier,
             crate::world::ExplosionInteraction::Mob,
@@ -125,13 +130,16 @@ impl Mob for CreeperEntity {
     fn cause_fall_damage(
         &self,
         caller: &dyn EntityBase,
-        fall_distance: f32,
+        fall_distance: f64,
         damage_modifier: f32,
+        damage_type: DamageType,
     ) -> bool {
-        let damaged =
-            self.mob_entity
-                .living_entity
-                .cause_fall_damage(caller, fall_distance, damage_modifier);
+        let damaged = self.mob_entity.living_entity.cause_fall_damage(
+            caller,
+            fall_distance,
+            damage_modifier,
+            damage_type,
+        );
         let max_swell = self.fuse_time.load(Ordering::Relaxed) - 5;
         let swell = self.current_fuse_time.load(Ordering::Relaxed) + (fall_distance * 1.5) as i32;
         self.current_fuse_time
@@ -200,10 +208,11 @@ impl Mob for CreeperEntity {
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
-        let entity = &self.mob_entity.living_entity.entity;
-        if !entity.is_alive() {
+        let living = &self.mob_entity.living_entity;
+        if !living.is_alive() {
             return;
         }
+        let entity = &living.entity;
 
         self.last_fuse_time.store(
             self.current_fuse_time.load(Ordering::Relaxed),
@@ -240,9 +249,7 @@ impl Mob for CreeperEntity {
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         if item_stack.item.id != Item::FLINT_AND_STEEL.id {
-            return self
-                .mob_entity
-                .mob_interact(player, item_stack, self.can_be_leashed());
+            return false;
         }
 
         let entity = &self.mob_entity.living_entity.entity;

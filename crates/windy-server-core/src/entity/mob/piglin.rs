@@ -66,8 +66,8 @@ pub struct PiglinEntity {
     pub disable_walk_to_admire_timer: AtomicI32,
     pub time_trying_to_reach_item: AtomicI32,
     pub admiring_item: Mutex<Option<ItemStack>>,
-    pub nearest_wanted_item: Mutex<Option<Arc<dyn EntityBase>>>,
-    pub nearest_visible_player: Mutex<Option<Arc<Player>>>,
+    pub nearest_wanted_item: Mutex<Option<Weak<dyn EntityBase>>>,
+    pub nearest_visible_player: Mutex<Option<Weak<Player>>>,
     pub near_repellent: AtomicBool,
     pub activity: AtomicCell<PiglinActivity>,
 }
@@ -114,7 +114,10 @@ impl PiglinEntity {
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
             goal_selector.add_goal(1, Box::new(OpenDoorGoal::new(true)));
-            goal_selector.add_goal(2, Box::new(GoToWantedItemGoal::new(mob_arc.clone(), 1.0)));
+            goal_selector.add_goal(
+                2,
+                Box::new(GoToWantedItemGoal::new(Arc::downgrade(&mob_arc), 1.0)),
+            );
             goal_selector.add_goal(3, Box::new(MeleeAttackGoal::new(1.0, true)));
             goal_selector.add_goal(4, Box::new(RangedCrossbowAttackGoal::new(1.0, 8.0)));
             goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(1.0)));
@@ -304,11 +307,7 @@ impl PiglinEntity {
 
     #[must_use]
     pub fn has_attack_target(&self) -> bool {
-        self.mob_entity
-            .target
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_some()
+        self.mob_entity.get_target().is_some()
     }
 
     #[must_use]
@@ -452,7 +451,8 @@ impl PiglinEntity {
             .nearest_wanted_item
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+            .as_ref()
+            .and_then(Weak::upgrade);
         item.filter(|item| item.get_entity().is_alive())
     }
 
@@ -462,7 +462,8 @@ impl PiglinEntity {
             .nearest_visible_player
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+            .as_ref()
+            .and_then(Weak::upgrade);
         player.filter(|player| player.get_entity().is_alive())
     }
 
@@ -531,7 +532,8 @@ impl PiglinEntity {
         *self
             .nearest_wanted_item
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = nearest;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            nearest.as_ref().map(Arc::downgrade);
     }
 
     fn refresh_nearest_visible_player(&self) {
@@ -563,7 +565,8 @@ impl PiglinEntity {
         *self
             .nearest_visible_player
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = nearest;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            nearest.as_ref().map(Arc::downgrade);
     }
 
     fn refresh_nearest_repellent(&self) {
@@ -713,7 +716,7 @@ impl PiglinEntity {
         if self.is_adult() {
             let is_barter = PiglinAi::is_barter_currency(&item);
             if bartering_enabled && is_barter {
-                let outcomes = PiglinAi::get_barter_response_items();
+                let outcomes = PiglinAi::get_barter_response_items(self);
                 let entity = &self.mob_entity.living_entity.entity;
 
                 let mut event =
@@ -723,7 +726,7 @@ impl PiglinEntity {
                         outcomes,
                     );
                 if let Some(server) = entity.world.load().server.upgrade() {
-                    server.plugin_manager.fire_blocking(&server, &mut event);
+                    event = server.plugin_manager.fire_blocking(&server, event);
                 }
 
                 if !event.cancelled {
@@ -982,9 +985,7 @@ impl Mob for PiglinEntity {
         if !inv.is_empty() {
             let mut items_tag = Vec::new();
             for item in inv.iter() {
-                if !item.is_empty() {
-                    let mut item_nbt = NbtCompound::new();
-                    item.write_item_stack(&mut item_nbt);
+                if let Some(item_nbt) = item.to_nbt() {
                     items_tag.push(NbtTag::Compound(item_nbt));
                 }
             }
@@ -1036,8 +1037,7 @@ impl Mob for PiglinEntity {
             self.start_admiring(taken);
             return true;
         }
-        self.mob_entity
-            .mob_interact(player, item_stack, self.can_be_leashed())
+        false
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
@@ -1105,43 +1105,29 @@ impl Mob for PiglinEntity {
 
     fn pick_up_item(&self, item: &ItemEntity) {
         self.stop_walking();
-        let count = {
-            let stack = item
-                .get_item_stack()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            // Nuggets are taken whole, everything else one at a time.
+        // Nuggets are taken whole, everything else one at a time.
+        let take_count = |stack: &ItemStack| {
             if stack.item.id == Item::GOLD_NUGGET.id {
                 stack.item_count
             } else {
                 stack.item_count.min(1)
             }
         };
-        if count == 0
-            || !self
-                .mob_entity
-                .living_entity
-                .pickup(item.get_entity(), u32::from(count))
-        {
+        let planned = take_count(
+            &item
+                .get_item_stack()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        // The event reported `planned`
+        // Vanilla PiglinAi.pickUpItem takes gold nuggets as the whole remaining stack and everything else as split(1)
+        let Some(taken) = self
+            .mob_entity
+            .living_entity
+            .pick_up_from(item, planned, |ground| ground.split(planned))
+        else {
             return;
-        }
-        self.mob_entity.living_entity.on_item_pickup(item);
-
-        let taken = item
-            .get_item_stack()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .split(count);
-        let emptied = item
-            .get_item_stack()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_empty();
-        if emptied {
-            item.get_entity().remove();
-        } else {
-            item.init_data_tracker();
-        }
+        };
 
         if PiglinAi::is_loved_item(&taken) {
             self.time_trying_to_reach_item.store(-1, Ordering::Relaxed);

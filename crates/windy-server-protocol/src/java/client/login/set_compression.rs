@@ -1,4 +1,4 @@
-use windy_server_data::packet::clientbound::login::LOGIN_COMPRESSION;
+use windy_server_data::packet::clientbound::login::SETUP_COMPRESSION;
 use windy_server_macros::java_packet;
 
 use crate::ClientPacket;
@@ -10,7 +10,7 @@ use windy_server_util::version::JavaMinecraftVersion;
 ///
 /// Once this packet is sent, both the server and the client must compress any
 /// packet with a size equal to or greater than the specified threshold.
-#[java_packet(LOGIN_COMPRESSION)]
+#[java_packet(SETUP_COMPRESSION)]
 pub struct CSetCompression {
     /// The packet size threshold (in bytes) at which compression is applied.
     ///

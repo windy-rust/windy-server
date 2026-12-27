@@ -17,6 +17,7 @@ use windy_server_util::math::position::BlockPos;
 use windy_server_util::math::vector3::Vector3;
 
 use crate::block::entities::creaking_heart::CreakingHeartBlockEntity;
+use crate::entity::mob::spawn::SpawnRuleLevel;
 use crate::entity::{
     Entity, EntityBase,
     ai::goal::{
@@ -199,12 +200,6 @@ impl CreakingEntity {
             .set_synced_data(windy_server_data::tracked_data::creaking::HOME_POS, pos);
     }
 
-    pub fn stop_in_place(&self) {
-        let entity = &self.mob_entity.living_entity.entity;
-        entity.velocity.store(Vector3::default());
-        self.mob_entity.steered().navigator().stop();
-    }
-
     pub fn activate(&self, player: &Arc<Player>) {
         self.mob_entity.set_target(Some(player.clone()));
         self.play_sound(Sound::EntityCreakingActivate);
@@ -379,6 +374,14 @@ impl CreakingEntity {
 }
 
 impl Mob for CreakingEntity {
+    fn get_walk_target_value_in(
+        &self,
+        _pos: &windy_server_util::math::position::BlockPos,
+        _level: &dyn SpawnRuleLevel,
+    ) -> f32 {
+        0.0
+    }
+
     fn mob_is_pushable(&self) -> bool {
         self.mob_entity.living_entity.is_pushable() && self.can_move()
     }
@@ -448,7 +451,7 @@ impl Mob for CreakingEntity {
                     1.0,
                 );
             } else {
-                self.stop_in_place();
+                self.mob_entity.stop_in_place();
                 world.play_sound_fine(
                     Sound::EntityCreakingFreeze,
                     SoundCategory::Hostile,
@@ -515,5 +518,9 @@ impl Mob for CreakingEntity {
             return false;
         }
         true
+    }
+
+    fn mob_can_use_portal(&self) -> bool {
+        !self.is_heart_bound() && self.default_can_use_portal()
     }
 }

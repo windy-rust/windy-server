@@ -20,6 +20,17 @@ struct Effect {
     attribute_modifiers: Vec<Modifiers>,
     /// Vanilla `MobEffect.isInstantaneous`.
     instantaneous: bool,
+    /// Sound played when the effect is first added (`MobEffect.soundOnAdded`).
+    apply_sound: Option<String>,
+    /// Blend fade-in duration in ticks (`MobEffect.blendInDurationTicks`).
+    #[serde(default)]
+    fade_in_ticks: i32,
+    /// Blend fade-out duration in ticks (`MobEffect.blendOutDurationTicks`).
+    #[serde(default)]
+    fade_out_ticks: i32,
+    /// Blend fade-out advance threshold in ticks (`MobEffect.blendOutAdvanceTicks`).
+    #[serde(default)]
+    fade_out_threshold_ticks: i32,
 }
 
 /// Classification of a mob effect determining its UI presentation and general purpose.
@@ -39,7 +50,7 @@ pub struct Modifiers {
     /// Unique resource location ID for this modifier (used for stacking prevention).
     id: String,
     /// The base numeric value applied by this modifier.
-    #[serde(rename = "baseValue")]
+    #[serde(rename = "amount")]
     base_value: f64,
     /// The operation used to combine this modifier with the base attribute value.
     operation: String,
@@ -85,6 +96,7 @@ pub fn build() -> TokenStream {
     let mut name_to_type = TokenStream::new();
     let mut minecraft_name_to_type = TokenStream::new();
     let mut id_to_type = TokenStream::new();
+    let mut all_effects = TokenStream::new();
 
     for (name, effect) in effects {
         let format_name = format_ident!("{}", name.to_shouty_snake_case());
@@ -93,6 +105,16 @@ pub fn build() -> TokenStream {
         let color = effect.color;
         let translation_key = effect.translation_key;
         let instantaneous = effect.instantaneous;
+        let apply_sound = if let Some(sound_key) = effect.apply_sound {
+            let stripped = sound_key.strip_prefix("minecraft:").unwrap_or(&sound_key);
+            let sound_ident = format_ident!("{}", stripped.to_pascal_case());
+            quote! { Some(Sound::#sound_ident) }
+        } else {
+            quote! { None }
+        };
+        let fade_in_ticks = effect.fade_in_ticks;
+        let fade_out_ticks = effect.fade_out_ticks;
+        let fade_out_threshold_ticks = effect.fade_out_threshold_ticks;
         let category = effect.category.to_tokens();
         let slots = effect.attribute_modifiers;
         let slots = slots.into_iter().map(Modifiers::get_tokens);
@@ -107,9 +129,14 @@ pub fn build() -> TokenStream {
                 translation_key: #translation_key,
                 attribute_modifiers: &[#(#slots),*],
                 instantaneous: #instantaneous,
+                apply_sound: #apply_sound,
+                fade_in_ticks: #fade_in_ticks,
+                fade_out_ticks: #fade_out_ticks,
+                fade_out_threshold_ticks: #fade_out_threshold_ticks,
             };
         }]);
 
+        all_effects.extend(quote! { &Self::#format_name, });
         name_to_type.extend(quote! { #name => Some(&Self::#format_name), });
 
         minecraft_name_to_type.extend(quote! { #minecraft_name => Some(&Self::#format_name), });
@@ -118,7 +145,7 @@ pub fn build() -> TokenStream {
 
     quote! {
         use std::hash::{Hash, Hasher};
-        use crate::{attributes::Attributes, data_component_impl::{Operation, IDSetContent}};
+        use crate::{attributes::Attributes, data_component_impl::{Operation, IDSetContent}, sound::Sound};
         #[derive(Clone, Debug)]
         pub struct StatusEffect {
             pub minecraft_name: &'static str,
@@ -128,6 +155,10 @@ pub fn build() -> TokenStream {
             pub translation_key: &'static str,
             pub attribute_modifiers: &'static [Modifiers],
             pub instantaneous: bool,
+            pub apply_sound: Option<Sound>,
+            pub fade_in_ticks: i32,
+            pub fade_out_ticks: i32,
+            pub fade_out_threshold_ticks: i32,
         }
 
         impl PartialEq for StatusEffect {
@@ -161,6 +192,8 @@ pub fn build() -> TokenStream {
 
         impl StatusEffect {
             #variants
+
+            pub const ALL: &'static [&'static Self] = &[#all_effects];
 
             #[must_use]
             pub const fn to_bedrock_id(&self) -> i32 {

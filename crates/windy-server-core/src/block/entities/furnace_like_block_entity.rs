@@ -1,8 +1,18 @@
-use windy_server_data::{item_stack::ItemStack, recipes::CookingRecipe};
+use windy_server_data::{BlockId, item_stack::ItemStack, recipes::CookingRecipe};
 
 use crate::block::entities::{BlockEntity, PropertyDelegate};
 pub use windy_server_inventory::ExperienceContainer;
 use windy_server_inventory::{Clearable, Inventory};
+
+/// `FurnaceLikeProperties::handles_block_id` also matches `REDSTONE_WALL_TORCH`, which shares the
+/// same `lit`+`facing` property layout as the cooking blocks - so it can't be used to guard
+/// against a furnace/blast furnace/smoker entity outliving its block.
+pub(crate) const fn is_cooking_block(id: BlockId) -> bool {
+    matches!(
+        id,
+        BlockId::FURNACE | BlockId::BLAST_FURNACE | BlockId::SMOKER
+    )
+}
 
 /// Trait for extracting smelting experience from cooking block entities.
 pub trait CookingBlockEntityBase:
@@ -268,7 +278,7 @@ macro_rules! impl_experience_container_for_cooking {
 
 #[macro_export]
 macro_rules! impl_inventory_for_cooking {
-    ($struct_name:ty) => {
+    ($struct_name:ty, $recipe_kind:expr) => {
         impl windy_server_inventory::Inventory for $struct_name {
             fn size(&self) -> usize {
                 Self::INVENTORY_SIZE
@@ -323,21 +333,33 @@ macro_rules! impl_inventory_for_cooking {
                     && ItemStack::are_items_and_components_equal(&items[slot], &stack);
 
                 items[slot] = stack.clone();
-
-                if slot == 0 && !is_same_item {
-                    if let Some(recipe) = windy_server_data::recipes::get_cooking_recipe_with_ingredient(
-                        stack.item,
-                        CookingRecipeKind::Smelting,
-                    ) {
-                        self.set_cooking_total_time(recipe.cookingtime as u16);
-                    } else {
-                        self.set_cooking_total_time(0);
-                    }
-                    self.set_cooking_time_spent(0);
-                }
+                self.on_stack_set(slot, is_same_item, &stack);
 
                 // Always consider the inventory changed when setting a stack
                 self.mark_dirty();
+            }
+
+            fn update_stack(
+                &self,
+                slot: usize,
+                update: &mut dyn FnMut(&mut ItemStack) -> bool,
+            ) -> bool {
+                let mut items = self
+                    .items
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let Some(stack) = items.get_mut(slot) else {
+                    return false;
+                };
+                let old = (slot == 0).then(|| stack.clone());
+                if !update(stack) {
+                    return false;
+                }
+                let is_same_item = old.is_some_and(|old| {
+                    !stack.is_empty() && ItemStack::are_items_and_components_equal(&old, stack)
+                });
+                self.on_stack_set(slot, is_same_item, stack);
+                true
             }
 
             fn mark_dirty(&self) {
@@ -345,8 +367,68 @@ macro_rules! impl_inventory_for_cooking {
                 self.comparator_dirty.store(true, Ordering::Relaxed);
             }
 
+            fn is_valid_slot_for(&self, slot: usize, stack: &ItemStack) -> bool {
+                match slot {
+                    2 => false,
+                    1 => stack
+                        .get_data_component::<windy_server_data::data_component_impl::CookingFuelImpl>()
+                        .is_some()
+                        || (stack.item.id == windy_server_data::item::Item::BUCKET.id
+                            && self.get_stack(1).item.id != windy_server_data::item::Item::BUCKET.id),
+                    _ => slot < Self::INVENTORY_SIZE,
+                }
+            }
+
+            fn is_sided(&self) -> bool {
+                true
+            }
+
+            fn get_slots_for_face(
+                &self,
+                direction: windy_server_data::BlockDirection,
+            ) -> &'static [usize] {
+                match direction {
+                    windy_server_data::BlockDirection::Down => &[2, 1],
+                    windy_server_data::BlockDirection::Up => &[0],
+                    _ => &[1],
+                }
+            }
+
+            fn can_take_item_through_face(
+                &self,
+                slot: usize,
+                stack: &ItemStack,
+                direction: windy_server_data::BlockDirection,
+            ) -> bool {
+                use windy_server_data::tag::Taggable;
+                if direction == windy_server_data::BlockDirection::Down && slot == 1 {
+                    stack
+                        .item
+                        .has_tag(&windy_server_data::tag::Item::MINECRAFT_FURNACE_FUEL_BOTTOM_TAKEABLE)
+                } else {
+                    true
+                }
+            }
+
             fn as_any(&self) -> &dyn std::any::Any {
                 self
+            }
+        }
+
+        impl $struct_name {
+            /// Vanilla `AbstractFurnaceBlockEntity.setItem`: a different input item restarts cooking.
+            fn on_stack_set(&self, slot: usize, is_same_item: bool, stack: &ItemStack) {
+                if slot == 0 && !is_same_item {
+                    if let Some(recipe) = windy_server_data::recipes::get_cooking_recipe_with_ingredient(
+                        stack.item,
+                        $recipe_kind,
+                    ) {
+                        self.set_cooking_total_time(recipe.cookingtime as u16);
+                    } else {
+                        self.set_cooking_total_time(0);
+                    }
+                    self.set_cooking_time_spent(0);
+                }
             }
         }
     };
@@ -355,6 +437,26 @@ macro_rules! impl_inventory_for_cooking {
 #[macro_export]
 macro_rules! impl_block_entity_for_cooking {
     ($struct_name:ty,$recipe_kind:expr) => {
+        impl $struct_name {
+            fn cooking_timers(&self) -> [(&'static str, i16); 4] {
+                [
+                    ("cooking_total_time", self.get_cooking_total_time() as i16),
+                    ("cooking_time_spent", self.get_cooking_time_spent() as i16),
+                    ("lit_total_time", self.get_lit_total_time() as i16),
+                    ("lit_time_remaining", self.get_lit_time_remaining() as i16),
+                ]
+            }
+
+            pub(crate) fn cooking_timers_changed(
+                &self,
+                saved: &windy_server_nbt::compound::NbtCompound,
+            ) -> bool {
+                self.cooking_timers()
+                    .into_iter()
+                    .any(|(name, value)| saved.get_short(name).unwrap_or(0) != value)
+            }
+        }
+
         impl $crate::block::entities::BlockEntity for $struct_name {
             #[expect(clippy::too_many_lines)]
             fn tick(
@@ -403,7 +505,7 @@ macro_rules! impl_block_entity_for_cooking {
                                 bottom_item.item.registry_key.to_string(),
                                 adjusted_fuel_ticks as u32,
                             );
-                            server.plugin_manager.fire_blocking(&server, &mut burn_event);
+                            burn_event = server.plugin_manager.fire_blocking(&server, burn_event);
                             if burn_event.cancelled {
                                 burn_cancelled = true;
                             } else {
@@ -418,12 +520,7 @@ macro_rules! impl_block_entity_for_cooking {
                                 is_dirty = true;
                                 if let Ok(mut items_guard) = self.items.try_write() {
                                     if !items_guard[1].is_empty() {
-                                        let remainder = items_guard[1]
-                                            .get_data_component::<
-                                                windy_server_data::data_component_impl::UseRemainderImpl,
-                                            >()
-                                            .and_then(|component| component.remainder.as_deref())
-                                            .and_then(windy_server_data::item::Item::from_registry_key);
+                                        let remainder = items_guard[1].item.crafting_remainder;
                                         items_guard[1].decrement(1);
                                         if let Some(remainder_item) = remainder
                                         {
@@ -460,7 +557,7 @@ macro_rules! impl_block_entity_for_cooking {
                                     top_item.item.registry_key.to_string(),
                                     self.get_cooking_total_time() as u32,
                                 );
-                                server.plugin_manager.fire_blocking(&server, &mut start_event);
+                                start_event = server.plugin_manager.fire_blocking(&server, start_event);
                                 if start_event.cancelled {
                                     start_cancelled = true;
                                 } else {
@@ -484,7 +581,7 @@ macro_rules! impl_block_entity_for_cooking {
                                             top_item.item.registry_key.to_string(),
                                             cooking_recipe.result.id.to_string(),
                                         );
-                                        server.plugin_manager.fire_blocking(&server, &mut smelt_event);
+                                        smelt_event = server.plugin_manager.fire_blocking(&server, smelt_event);
                                         if smelt_event.cancelled {
                                             smelt_cancelled = true;
                                         }
@@ -516,15 +613,21 @@ macro_rules! impl_block_entity_for_cooking {
                     is_dirty = true;
                     let (furnace_block, furnace_block_state) =
                         world.get_block_and_state(&self.position);
-                    let mut props =
-                        windy_server_data::block_properties::FurnaceLikeProperties::from_state_id(furnace_block_state.id);
+                    if $crate::block::entities::furnace_like_block_entity::is_cooking_block(
+                        furnace_block.id,
+                    ) {
+                        let mut props =
+                            windy_server_data::block_properties::FurnaceLikeProperties::from_state_id(
+                                furnace_block_state.id,
+                            );
 
-                    props.lit = self.is_burning();
-                    world.set_block_state(
-                        &self.position,
-                        props.to_state_id(furnace_block),
-                        $crate::world::BlockFlags::NOTIFY_ALL,
-                    );
+                        props.lit = self.is_burning();
+                        world.set_block_state(
+                            &self.position,
+                            props.to_state_id(furnace_block),
+                            $crate::world::BlockFlags::NOTIFY_ALL,
+                        );
+                    }
                 }
 
                 if is_dirty {
@@ -580,6 +683,7 @@ macro_rules! impl_block_entity_for_cooking {
                     lit_total_time,
                     lit_time_remaining,
                     recipes_used: std::sync::Mutex::new(recipes_used_map),
+                    metadata: $crate::block::entities::ContainerMetadata::from_nbt(nbt),
                 };
                 windy_server_inventory::sync_read_items_from_nbt(nbt, furnace.items.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner));
 
@@ -587,10 +691,9 @@ macro_rules! impl_block_entity_for_cooking {
             }
 
             fn write_nbt(&self, nbt: &mut windy_server_nbt::compound::NbtCompound) {
-                nbt.put_short("cooking_total_time", self.get_cooking_total_time() as i16);
-                nbt.put_short("cooking_time_spent", self.get_cooking_time_spent() as i16);
-                nbt.put_short("lit_total_time", self.get_lit_total_time() as i16);
-                nbt.put_short("lit_time_remaining", self.get_lit_time_remaining() as i16);
+                for (name, value) in self.cooking_timers() {
+                    nbt.put_short(name, value);
+                }
 
                 // Save RecipesUsed in vanilla format (map of recipe ID -> craft count)
                 {
@@ -614,6 +717,37 @@ macro_rules! impl_block_entity_for_cooking {
                 }
 
                 self.write_inventory_nbt(nbt, true);
+                self.metadata.write_nbt(nbt);
+            }
+
+            fn apply_item_components(&self, stack: &ItemStack) {
+                self.metadata.apply_item_components(stack);
+                let mut items = self
+                    .items
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                $crate::block::entities::apply_container_items_to_slice(stack, &mut *items);
+            }
+
+            fn collect_item_components(&self, stack: &mut ItemStack) {
+                self.metadata.collect_name_only(stack);
+            }
+
+            fn collect_pick_item_components(&self, stack: &mut ItemStack) {
+                self.metadata.collect_item_components(stack);
+                let items = self
+                    .items
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                $crate::block::entities::collect_container_items_from_slice(&*items, stack);
+            }
+
+            fn get_lock(&self) -> Option<windy_server_data::data_component_impl::LockImpl> {
+                self.metadata.get_lock()
+            }
+
+            fn get_custom_name(&self) -> Option<windy_server_util::text::TextComponent> {
+                self.metadata.get_custom_name()
             }
 
             fn get_inventory(
@@ -635,12 +769,15 @@ macro_rules! impl_block_entity_for_cooking {
                 self.dirty.load(Ordering::Relaxed)
             }
 
+            fn clear_dirty(&self) {
+                self.dirty.store(false, Ordering::Relaxed);
+            }
+
             fn chunk_data_nbt(&self) -> Option<windy_server_nbt::compound::NbtCompound> {
                 let mut nbt = windy_server_nbt::compound::NbtCompound::new();
-                nbt.put_short("cooking_total_time", self.get_cooking_total_time() as i16);
-                nbt.put_short("cooking_time_spent", self.get_cooking_time_spent() as i16);
-                nbt.put_short("lit_total_time", self.get_lit_total_time() as i16);
-                nbt.put_short("lit_time_remaining", self.get_lit_time_remaining() as i16);
+                for (name, value) in self.cooking_timers() {
+                    nbt.put_short(name, value);
+                }
 
                 if let Ok(recipes) = self.recipes_used.lock() {
                     if !recipes.is_empty() {

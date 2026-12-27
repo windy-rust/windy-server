@@ -32,6 +32,7 @@ use windy_server_util::text::TextComponent;
 use rand::RngExt;
 
 use crate::block::blocks::redstone::block_receives_redstone_power;
+use crate::enchantment::effects::EnchantmentEntityEffectExt;
 use crate::entity::ageable::{AgeableData, AgeableMob, get_speed_up_seconds_when_feeding};
 use crate::entity::ai::control::look_control::LookControl;
 use crate::entity::ai::control::{Control, LookControlTrait, MoveControlTrait};
@@ -49,11 +50,13 @@ use crate::entity::mob::spawn::{EntitySpawnReason, SpawnGroupData};
 use crate::entity::mob::{Mob, MobEntity, conversion};
 use crate::entity::player::advancement::trigger::AdvancementTrigger;
 use crate::entity::projectile::arrow::ArrowEntity;
+use crate::entity::shearable::Shearable;
 use crate::entity::tnt::TNTEntity;
 use crate::entity::{Entity, EntityBase};
 use crate::plugin::api::events::player::player_shear_entity::PlayerShearEntityEvent;
 use crate::world::ExplosionInteraction;
 use crate::world::World;
+use crate::world::loot::{LootContextParameters, test_loot_condition};
 
 const PASSENGER_SINK_PER_SIZE: f64 = 0.015_625;
 const PICKUP_TIMER_DURATION: i32 = 100;
@@ -73,8 +76,8 @@ const DEFAULT_KNOCKBACK_MODIFIERS: SulfurCubeKnockbackModifiers = SulfurCubeKnoc
 };
 
 const DEFAULT_SOUND_SETTINGS: SulfurCubeSoundSettings = SulfurCubeSoundSettings {
-    hit_sound: Sound::EntitySulfurCubeRegularHit,
-    push_sound: Sound::EntitySulfurCubeRegularPush,
+    hit_sound: Some(Sound::EntitySulfurCubeRegularHit),
+    push_sound: Some(Sound::EntitySulfurCubeRegularPush),
     push_sound_impulse_threshold: 0.2,
     push_sound_cooldown: 0.5,
 };
@@ -188,7 +191,7 @@ fn apply_vertical_position_angle_power_rotation(
     }
 }
 
-fn is_swallowable_item(stack: &ItemStack) -> bool {
+pub(crate) fn is_swallowable_item(stack: &ItemStack) -> bool {
     stack
         .item
         .has_tag(&windy_server_data::tag::Item::MINECRAFT_SULFUR_CUBE_SWALLOWABLE)
@@ -378,7 +381,7 @@ impl SulfurCubeEntity {
         world.spawn_entity(Arc::new(item_entity));
     }
 
-    fn detect_body_item_change(&self) {
+    pub(crate) fn detect_body_item_change(&self) {
         let current = self.body_item();
         let previous = {
             let mut last = self
@@ -465,9 +468,39 @@ impl SulfurCubeEntity {
                 touched,
             );
         }
+
+        self.run_location_based_effects(matching_archetypes(current).filter(|archetype| {
+            !matching_archetypes(previous).any(|old| std::ptr::eq(old, *archetype))
+        }));
     }
 
-    fn can_explode(&self) -> bool {
+    fn run_location_based_effects(
+        &self,
+        archetypes: impl Iterator<Item = &'static SulfurCubeArchetype>,
+    ) {
+        let entity = &self.mob_entity.living_entity.entity;
+        let world = entity.world.load_full();
+        let position = entity.pos.load();
+        let params = LootContextParameters {
+            world: Some(&world),
+            this_entity: Some(self),
+            position: Some(position),
+            enchantment_level: Some(1),
+            ..Default::default()
+        };
+        for archetype in archetypes {
+            for effect in archetype.location_based_effects {
+                if effect
+                    .requirements
+                    .is_none_or(|requirements| test_loot_condition(requirements, &params))
+                {
+                    effect.effect.apply(&world, 1, None, Some(entity), position);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn can_explode(&self) -> bool {
         let has_explosion = self
             .archetype
             .lock()
@@ -496,7 +529,7 @@ impl SulfurCubeEntity {
         }
 
         let entity = self.get_entity();
-        entity.remove_leash();
+        entity.drop_leash();
         self.mob_entity
             .living_entity
             .dead
@@ -510,7 +543,8 @@ impl SulfurCubeEntity {
                 ExplosionInteraction::None
             };
             let pos = entity.pos.load();
-            world.explode(
+            world.explode_from(
+                self,
                 Vector3::new(pos.x, entity.get_y(0.0625), pos.z),
                 explosion.power as f32,
                 interaction,
@@ -532,7 +566,7 @@ impl SulfurCubeEntity {
         }
     }
 
-    fn prime_time(&self, imminent: bool) -> bool {
+    pub(crate) fn prime_time(&self, imminent: bool) -> bool {
         let explosion = self
             .archetype
             .lock()
@@ -566,8 +600,8 @@ impl SulfurCubeEntity {
         true
     }
 
-    fn equip_item(&self, held_item: &ItemStack) -> bool {
-        if AgeableMob::is_baby(self) {
+    pub(crate) fn equip_item(&self, held_item: &ItemStack) -> bool {
+        if AgeableMob::is_baby(self) || self.is_primed() {
             return false;
         }
         if self.has_body_item() {
@@ -580,18 +614,26 @@ impl SulfurCubeEntity {
 
         self.mob_entity
             .set_item_slot_and_drop_when_killed(&EquipmentSlot::BODY, held_item.copy_with_count(1));
+        self.detect_body_item_change();
         self.play_sound(Sound::EntitySulfurCubeAbsorb);
         true
     }
 
-    fn shear(&self) {
-        let body_item = self.body_item();
-        self.mob_entity
+    /// Ejects the body item and returns it, or `None` when another shear took it first.
+    fn shear(&self) -> Option<ItemStack> {
+        // Taking the item and emptying the slot in one step keeps two shears from both ejecting it.
+        let body_item = self
+            .mob_entity
             .set_item_slot(&EquipmentSlot::BODY, ItemStack::EMPTY.clone());
-        self.spawn_at_attachment(body_item);
+        if body_item.is_empty() {
+            return None;
+        }
+        self.detect_body_item_change();
+        self.spawn_at_attachment(body_item.clone());
         self.play_sound(Sound::EntitySulfurCubeEject);
         self.pickup_timer
             .store(PICKUP_TIMER_DURATION, Ordering::Relaxed);
+        Some(body_item)
     }
 
     fn apply_contact_damage(&self, target: &dyn EntityBase) {
@@ -665,14 +707,15 @@ impl SulfurCubeEntity {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sound_settings;
         let threshold = f64::from(sound_settings.push_sound_impulse_threshold);
-        if push.length_squared() > threshold * threshold
+        if let Some(push_sound) = sound_settings.push_sound
+            && push.length_squared() > threshold * threshold
             && self.push_sound_cooldown.load(Ordering::Relaxed) <= 0
         {
             self.push_sound_cooldown.store(
                 (sound_settings.push_sound_cooldown * 20.0) as i32,
                 Ordering::Relaxed,
             );
-            self.play_sound(sound_settings.push_sound);
+            self.play_sound(push_sound);
         }
         entity.velocity.store(entity.velocity.load() + push);
         self.apply_contact_damage(player);
@@ -778,7 +821,26 @@ impl Bucketable for SulfurCubeEntity {
     }
 }
 
+/// Sulfur cubes eject their body item with their own sound, whatever the shearer.
+impl Shearable for SulfurCubeEntity {
+    fn shear(&self, _sound_category: SoundCategory, _tool: &ItemStack) -> bool {
+        Self::shear(self).is_some()
+    }
+
+    fn ready_for_shearing(&self) -> bool {
+        self.has_body_item() && !self.is_primed()
+    }
+}
+
 impl Mob for SulfurCubeEntity {
+    fn get_light_level_dependent_magic_value(&self) -> f32 {
+        1.0
+    }
+
+    fn as_shearable(&self) -> Option<&dyn Shearable> {
+        Some(self)
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
     }
@@ -793,6 +855,10 @@ impl Mob for SulfurCubeEntity {
 
     fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
         Some(self)
+    }
+
+    fn on_changed_block(&self, _pos: BlockPos) {
+        self.run_location_based_effects(matching_archetypes(&self.body_item()));
     }
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
@@ -870,29 +936,20 @@ impl Mob for SulfurCubeEntity {
             return;
         }
         let living = &self.mob_entity.living_entity;
-        if !living.pickup(item.get_entity(), 1) {
+        let Some(taken) = living.pick_up_from(item, 1, |ground| {
+            // Event already dispatched, a concurrent insert may have filled BODY.
+            if self.has_body_item() {
+                return ItemStack::EMPTY.clone();
+            }
+            ground.split(1)
+        }) else {
             return;
-        }
-        living.on_item_pickup(item);
-        let taken = item
-            .get_item_stack()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .split(1);
+        };
+        // TODO vanilla `SulfurCube.pickUpItem`: onItemPickup, setItemSlot(BODY, split(1)), absorb sound,
+        // setGuaranteedDrop, take. Pickup animation is after the body item is set.
         self.mob_entity
             .set_item_slot_and_drop_when_killed(&EquipmentSlot::BODY, taken);
         self.play_sound(Sound::EntitySulfurCubeAbsorb);
-
-        let empty = item
-            .get_item_stack()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_empty();
-        if empty {
-            item.get_entity().remove();
-        } else {
-            item.init_data_tracker();
-        }
     }
 
     fn can_use_slot(&self, slot: &EquipmentSlot) -> bool {
@@ -1046,12 +1103,10 @@ impl Mob for SulfurCubeEntity {
             velocity.z - push.z,
         ));
         entity.velocity_dirty.store(true, Ordering::SeqCst);
-        self.play_sound(hit_sound);
+        if let Some(hit_sound) = hit_sound {
+            self.play_sound(hit_sound);
+        }
         true
-    }
-
-    fn can_be_picked_from_inside(&self) -> bool {
-        !self.has_body_item()
     }
 
     fn is_invulnerable_to_piercing_weapon(&self) -> bool {
@@ -1091,9 +1146,7 @@ impl Mob for SulfurCubeEntity {
                 self.play_eating_sound();
                 return true;
             }
-            return self
-                .mob_entity
-                .mob_interact(player, item_stack, self.can_be_leashed());
+            return false;
         }
 
         if self.is_primed() {
@@ -1113,14 +1166,15 @@ impl Mob for SulfurCubeEntity {
                         hand: 0,
                         cancelled: false,
                     };
-                    server.plugin_manager.fire_blocking(&server, &mut event);
+                    event = server.plugin_manager.fire_blocking(&server, event);
                     if event.cancelled {
                         return false;
                     }
                 }
 
-                let sheared_item = self.body_item();
-                self.shear();
+                let Some(sheared_item) = Self::shear(self) else {
+                    return false;
+                };
                 world.emit_game_event(GameEvent::Shear.name(), entity.pos.load());
                 let _ = player.damage_item_stack(item_stack, 1);
                 player.trigger_advancement(AdvancementTrigger::PlayerShearedEquipment {
@@ -1142,9 +1196,7 @@ impl Mob for SulfurCubeEntity {
                 return equipped;
             }
 
-            return self
-                .mob_entity
-                .mob_interact(player, item_stack, self.can_be_leashed());
+            return false;
         }
 
         let world = self.get_entity().world.load();
@@ -1157,9 +1209,25 @@ impl Mob for SulfurCubeEntity {
         }
 
         self.prime_time(false);
+        let sound_pos = self.get_entity().block_pos.load().to_centered_f64();
+        let mut rng = rand::rng();
         if item.id == Item::FLINT_AND_STEEL.id {
+            world.play_sound_fine(
+                Sound::ItemFlintandsteelUse,
+                SoundCategory::Players,
+                &sound_pos,
+                1.0,
+                rng.random::<f32>().mul_add(0.4, 0.8),
+            );
             let _ = player.damage_item_stack(item_stack, 1);
         } else {
+            world.play_sound_fine(
+                Sound::ItemFirechargeUse,
+                SoundCategory::Blocks,
+                &sound_pos,
+                1.0,
+                (rng.random::<f32>() - rng.random::<f32>()).mul_add(0.2, 1.0),
+            );
             item_stack.decrement_unless_creative(player.gamemode.load(), 1);
         }
         player.increment_stat(StatisticCategory::Used, i32::from(item.id), 1);
@@ -1276,6 +1344,13 @@ impl Mob for SulfurCubeEntity {
     fn on_removed(&self) {
         let living = &self.mob_entity.living_entity;
         let entity = &living.entity;
+        if entity
+            .removal_reason
+            .load()
+            .is_some_and(|reason| !reason.should_destroy())
+        {
+            return;
+        }
         let size = CubeMob::get_size(self);
         if size <= 1 || living.health.load() > 0.0 {
             return;
@@ -1400,7 +1475,7 @@ impl LookControlTrait for SulfurCubeLookControl {
 
 struct SulfurCubeSearchForItemsGoal {
     cube: Weak<SulfurCubeEntity>,
-    target_item: Option<Arc<dyn EntityBase>>,
+    target_item: Option<Weak<dyn EntityBase>>,
 }
 
 impl Goal for SulfurCubeSearchForItemsGoal {
@@ -1438,7 +1513,9 @@ impl Goal for SulfurCubeSearchForItemsGoal {
                     .load()
                     .squared_distance_to_vec(&pos)
                     .total_cmp(&b.get_entity().pos.load().squared_distance_to_vec(&pos))
-            });
+            })
+            .as_ref()
+            .map(Arc::downgrade);
         self.target_item.is_some()
     }
 
@@ -1447,7 +1524,7 @@ impl Goal for SulfurCubeSearchForItemsGoal {
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        let Some(target) = &self.target_item else {
+        let Some(target) = self.target_item.as_ref().and_then(Weak::upgrade) else {
             return;
         };
         mob.get_mob_entity()

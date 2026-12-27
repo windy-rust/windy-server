@@ -70,7 +70,7 @@ impl BlockBehaviour for LeavesBlock {
             args.world.schedule_fluid_tick(
                 &windy_server_data::fluid::Fluid::WATER,
                 *args.position,
-                windy_server_data::fluid::Fluid::WATER.flow_speed as u8,
+                windy_server_data::fluid::Fluid::WATER.flow.tick_delay,
                 TickPriority::Normal,
             );
         }
@@ -79,7 +79,7 @@ impl BlockBehaviour for LeavesBlock {
         let distance_from_neighbor =
             get_distance_at(neighbor_block, args.neighbor_state_id).saturating_add(1);
 
-        if distance_from_neighbor != 1 || current_props.distance != distance_from_neighbor {
+        if current_props.distance != distance_from_neighbor {
             args.world
                 .schedule_block_tick(args.block, *args.position, 1, TickPriority::Normal);
         }
@@ -108,7 +108,7 @@ impl BlockBehaviour for LeavesBlock {
                         *args.position,
                         args.world.clone(),
                     );
-                server.plugin_manager.fire_blocking(&server, &mut event);
+                event = server.plugin_manager.fire_blocking(&server, event);
                 if event.cancelled {
                     return;
                 }

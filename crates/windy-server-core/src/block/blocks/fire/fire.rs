@@ -1,7 +1,7 @@
 use windy_server_data::BlockStateId;
-use windy_server_data::biome::Biome;
 use windy_server_data::block_properties::HorizontalAxis;
 use windy_server_data::dimension::Dimension;
+use windy_server_data::environment_attribute::EnvironmentAttribute;
 use windy_server_data::fluid::Fluid;
 use windy_server_data::tag::{self, Taggable};
 use windy_server_data::{Block, BlockDirection};
@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use crate::block::blocks::tnt::TNTBlock;
 use crate::block::{
-    BlockBehaviour, BrokenArgs, CanPlaceAtArgs, GetStateForNeighborUpdateArgs,
-    OnEntityCollisionArgs, OnScheduledTickArgs, PlacedArgs,
+    BlockBehaviour, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnEntityCollisionArgs,
+    OnScheduledTickArgs, PlacedArgs,
 };
 use crate::world::World;
 use crate::world::portal::nether::NetherPortal;
@@ -119,25 +119,9 @@ impl FireBlock {
     }
 
     fn is_increased_burnout_biome(world: &World, pos: &BlockPos) -> bool {
-        // Fire burnout increases in the Nether
-        if world.dimension == Dimension::THE_NETHER {
-            return true;
-        }
-
-        // Fire burnout increases in specific biomes
-        // TODO: Use proper tag or bool for this when available
-        let biome_id = world.level.get_rough_biome(pos).id;
-        matches!(
-            biome_id,
-            id if id == Biome::BAMBOO_JUNGLE.id
-                || id == Biome::MUSHROOM_FIELDS.id
-                || id == Biome::MANGROVE_SWAMP.id
-                || id == Biome::SNOWY_SLOPES.id
-                || id == Biome::FROZEN_PEAKS.id
-                || id == Biome::JAGGED_PEAKS.id
-                || id == Biome::SWAMP.id
-                || id == Biome::JUNGLE.id
-        )
+        world
+            .environment_attributes()
+            .get_value_bool(EnvironmentAttribute::GameplayIncreasedFireBurnout, pos)
     }
 
     fn try_spreading_fire(&self, world: &Arc<World>, pos: &BlockPos, chance: i32, age: u8) {
@@ -156,7 +140,7 @@ impl FireBlock {
                     block_pos: *pos,
                     cancelled: false,
                 };
-                server.plugin_manager.fire_blocking(&server, &mut event);
+                event = server.plugin_manager.fire_blocking(&server, event);
                 if event.cancelled {
                     return;
                 }
@@ -177,7 +161,7 @@ impl FireBlock {
 
             // The TNT was already replaced above, so `prime` would find no TNT here.
             if old_block == &Block::TNT {
-                TNTBlock::spawn_primed(world, pos);
+                TNTBlock::spawn_primed(world, pos, None);
             }
         }
     }
@@ -339,6 +323,24 @@ impl BlockBehaviour for FireBlock {
             }
         }
 
+        // Respect the `fire_spread_radius_around_player` gamerule before burning or spreading.
+        // -1 = unlimited spread, 0 = disabled (no burn/spread), >0 = radius in blocks
+        let spread_radius = world
+            .level_info
+            .load()
+            .game_rules
+            .fire_spread_radius_around_player;
+        if spread_radius == 0 {
+            return;
+        }
+        if spread_radius > 0
+            && world
+                .get_closest_player(pos.to_centered_f64(), spread_radius as f64)
+                .is_none()
+        {
+            return;
+        }
+
         // Burn adjacent blocks
         let extra = if Self::is_increased_burnout_biome(world, pos) {
             -50 // Increases chance of block being destroyed
@@ -383,14 +385,6 @@ impl BlockBehaviour for FireBlock {
             new_age,
         );
 
-        // Respect the `fire_spread_radius_around_player` gamerule.
-        // -1 = disabled (allow unlimited spread), 0 = disabled (no spread), >0 = radius in blocks
-        let spread_radius = world
-            .level_info
-            .load()
-            .game_rules
-            .fire_spread_radius_around_player;
-
         // Try to spread fire to nearby air blocks
         let difficulty = world.level_info.load().difficulty as i32;
         for xx in -1..=1 {
@@ -401,10 +395,6 @@ impl BlockBehaviour for FireBlock {
                         let ignite_odds = self.get_burn_chance(world, &offset_pos);
 
                         if ignite_odds > 0 {
-                            // Skip if spreding is disabled or if there are no players nearby
-                            if spread_radius == 0 {
-                                continue;
-                            }
                             if spread_radius != -1 {
                                 let center = offset_pos.to_centered_f64();
                                 if world
@@ -447,7 +437,7 @@ impl BlockBehaviour for FireBlock {
                                         world.clone(),
                                         new_state_id,
                                     );
-                                    server.plugin_manager.fire_blocking(&server, &mut event);
+                                    event = server.plugin_manager.fire_blocking(&server, event);
                                     if event.cancelled {
                                         continue;
                                     }
@@ -463,12 +453,6 @@ impl BlockBehaviour for FireBlock {
                     }
                 }
             }
-        }
-    }
-
-    fn broken(&self, args: BrokenArgs<'_>) {
-        {
-            FireBlockBase::broken(args.world, *args.position);
         }
     }
 }

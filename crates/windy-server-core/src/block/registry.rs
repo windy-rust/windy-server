@@ -1,4 +1,4 @@
-use crate::block::blocks::amethyst::{AmethystBlock, BuddingAmethystBlock};
+use crate::block::blocks::amethyst::{AmethystBlock, AmethystClusterBlock, BuddingAmethystBlock};
 use crate::block::blocks::anvil::AnvilBlock;
 use crate::block::blocks::banners::BannerBlock;
 use crate::block::blocks::barrel::BarrelBlock;
@@ -30,7 +30,6 @@ use crate::block::blocks::creaking_heart::CreakingHeartBlock;
 use crate::block::blocks::decorated_pot::DecoratedPotBlock;
 use crate::block::blocks::dirt_path::DirtPathBlock;
 use crate::block::blocks::doors::DoorBlock;
-use crate::block::blocks::dripstone::DripstoneBlock;
 use crate::block::blocks::end_gateway::EndGatewayBlock;
 use crate::block::blocks::end_portal::EndPortalBlock;
 use crate::block::blocks::end_portal_frame::EndPortalFrameBlock;
@@ -49,7 +48,7 @@ use crate::block::blocks::grass_block::GrassBlock;
 use crate::block::blocks::grindstone::GrindstoneBlock;
 use crate::block::blocks::hay::HayBlock;
 use crate::block::blocks::honey::HoneyBlock;
-use crate::block::blocks::ice::{FrostedIceBlock, IceBlock};
+use crate::block::blocks::ice::{BrittleIceBlock, FrostedIceBlock, IceBlock};
 use crate::block::blocks::infested::InfestedBlock;
 use crate::block::blocks::iron_bars::IronBarsBlock;
 use crate::block::blocks::jigsaw::JigsawBlock;
@@ -154,6 +153,7 @@ use crate::block::blocks::sniffer_egg::SnifferEggBlock;
 use crate::block::blocks::snow::LayeredSnowBlock;
 use crate::block::blocks::soul_sand::SoulSandBlock;
 use crate::block::blocks::spawner::SpawnerBlock;
+use crate::block::blocks::speleothem::SpeleothemBlock;
 use crate::block::blocks::sponge::{SpongeBlock, WetSpongeBlock};
 use crate::block::blocks::spreading_snowy_block::{MyceliumBlock, PodzolBlock};
 use crate::block::blocks::stairs::StairBlock;
@@ -177,7 +177,8 @@ use crate::block::{
     BlockBehaviour, BlockHitResult, BlockMetadata, BonemealArgs, FluidMetadata,
     GetInsideCollisionShapeArgs, GetScreenHandlerFactoryArgs, OnEntityCollisionArgs,
     OnEntityStepArgs, OnLandedUponArgs, OnProjectileHitArgs, PathComputationType,
-    UpdateEntityMovementAfterFallOnArgs, stop_vertical_movement_after_fall,
+    UpdateEntityMovementAfterFallOnArgs, bounce_entity_after_fall,
+    stop_vertical_movement_after_fall,
 };
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
@@ -287,6 +288,7 @@ pub fn default_registry() -> Arc<BlockRegistry> {
     manager.register(GrindstoneBlock);
     manager.register(IceBlock);
     manager.register(FrostedIceBlock);
+    manager.register(BrittleIceBlock);
     manager.register(IronBarsBlock);
     manager.register(InfestedBlock);
     manager.register(JukeboxBlock);
@@ -409,7 +411,7 @@ pub fn default_registry() -> Arc<BlockRegistry> {
     manager.register(NetherSproutsBlock);
     manager.register(SporeBlossomBlock);
     manager.register(ConduitBlock);
-    manager.register(DripstoneBlock);
+    manager.register(SpeleothemBlock);
     manager.register(TwistingVinesBlock);
     manager.register(WeepingVinesBlock);
     manager.register(CactusFlowerBlock);
@@ -420,6 +422,7 @@ pub fn default_registry() -> Arc<BlockRegistry> {
     manager.register(CoralPlantBlock);
     manager.register(CoralBlock);
     manager.register(AmethystBlock);
+    manager.register(AmethystClusterBlock);
     manager.register(BuddingAmethystBlock);
     manager.register(GrassBlock);
     manager.register(BonemealableFeaturePlacerBlock);
@@ -572,7 +575,7 @@ impl BlockRegistry {
                         None,
                         vec![],
                     );
-                server.plugin_manager.fire_blocking(&server, &mut event);
+                event = server.plugin_manager.fire_blocking(&server, event);
                 if event.cancelled {
                     return false;
                 }
@@ -844,9 +847,7 @@ impl BlockRegistry {
             block: clicked_block,
             cancelled: false,
         };
-        server
-            .plugin_manager
-            .fire_blocking(server, &mut can_build_event);
+        can_build_event = server.plugin_manager.fire_blocking(server, can_build_event);
         if can_build_event.cancelled || !can_build_event.buildable {
             return Ok(None);
         }
@@ -858,7 +859,7 @@ impl BlockRegistry {
             final_block_pos,
             true,
         );
-        server.plugin_manager.fire_blocking(server, &mut event);
+        event = server.plugin_manager.fire_blocking(server, event);
         if event.cancelled {
             return Ok(None);
         }
@@ -873,21 +874,31 @@ impl BlockRegistry {
         );
 
         if let Some(ref stack) = held_stack
-            && placed_block.default_state.block_entity_type != u16::MAX
+            && placed_block.default_state.has_block_entity()
         {
             if let Some(block_entity_data) =
                 stack.get_data_component::<windy_server_data::data_component_impl::BlockEntityDataImpl>()
                 && let Some(existing_be) = world.get_block_entity(&final_block_pos)
             {
-                let mut nbt = windy_server_nbt::compound::NbtCompound::new();
-                existing_be.write_internal(&mut nbt);
-                for (k, v) in &block_entity_data.nbt.child_tags {
-                    if !matches!(k.as_ref(), "x" | "y" | "z" | "id") {
-                        nbt.child_tags.insert(k.clone(), v.clone());
+                let expected_id = existing_be
+                    .resource_location()
+                    .strip_prefix("minecraft:")
+                    .unwrap_or(existing_be.resource_location());
+                let id_matches = block_entity_data
+                    .nbt
+                    .get_string("id")
+                    .is_none_or(|id| id.strip_prefix("minecraft:").unwrap_or(id) == expected_id);
+                if id_matches {
+                    let mut nbt = windy_server_nbt::compound::NbtCompound::new();
+                    existing_be.write_internal(&mut nbt);
+                    for (k, v) in &block_entity_data.nbt.child_tags {
+                        if !matches!(k.as_ref(), "x" | "y" | "z" | "id") {
+                            nbt.child_tags.insert(k.clone(), v.clone());
+                        }
                     }
-                }
-                if let Some(reloaded) = crate::block::entities::block_entity_from_nbt(&nbt) {
-                    world.add_block_entity(reloaded);
+                    if let Some(reloaded) = crate::block::entities::block_entity_from_nbt(&nbt) {
+                        world.add_block_entity(reloaded);
+                    }
                 }
             }
             if let Some(block_entity) = world.get_block_entity(&final_block_pos) {
@@ -1022,7 +1033,7 @@ impl BlockRegistry {
         }
     }
 
-    pub fn on_entity_collision_fluid(&self, fluid: &Fluid, entity: &dyn EntityBase) {
+    pub fn on_entity_collision_fluid(&self, fluid: &'static Fluid, entity: &dyn EntityBase) {
         let windy_server_fluid = self.get_windy_server_fluid(fluid.id);
         if let Some(windy_server_fluid) = windy_server_fluid {
             windy_server_fluid.on_entity_collision(entity);
@@ -1073,13 +1084,20 @@ impl BlockRegistry {
         None
     }
 
-    pub fn explode(&self, block: &Block, world: &Arc<World>, position: &BlockPos) {
+    pub fn explode(
+        &self,
+        block: &Block,
+        world: &Arc<World>,
+        position: &BlockPos,
+        explosion: &crate::world::Explosion<'_>,
+    ) {
         let windy_server_block = self.get_windy_server_block(block.id);
         if let Some(windy_server_block) = windy_server_block {
             windy_server_block.explode(ExplodeArgs {
                 world,
                 block,
                 position,
+                explosion,
             });
         }
     }
@@ -1114,7 +1132,7 @@ impl BlockRegistry {
 
     pub fn use_with_item_fluid(
         &self,
-        fluid: &Fluid,
+        fluid: &'static Fluid,
         player: &Arc<Player>,
         position: BlockPos,
         item: &Item,
@@ -1244,10 +1262,10 @@ impl BlockRegistry {
         notify: bool,
     ) {
         let state = world.get_block_state(position);
-        if state.block_entity_type != u16::MAX
+        if state.has_block_entity()
             && world.get_block_entity(position).is_none()
             && let Some(entity) =
-                crate::block::entities::create_block_entity(state.block_entity_type, *position)
+                crate::block::entities::create_block_entity_for_state(state.id, *position)
         {
             world.add_block_entity(entity);
         }
@@ -1268,7 +1286,7 @@ impl BlockRegistry {
     pub fn on_placed_fluid(
         &self,
         world: &Arc<World>,
-        fluid: &Fluid,
+        fluid: &'static Fluid,
         state_id: BlockStateId,
         position: &BlockPos,
         old_state_id: BlockStateId,
@@ -1284,24 +1302,31 @@ impl BlockRegistry {
         &self,
         block: &Block,
         world: &Arc<World>,
-        fall_distance: f32,
+        fall_distance: f64,
         entity: &dyn EntityBase,
     ) {
         let windy_server_block = self.get_windy_server_block(block.id);
         if let Some(windy_server_block) = windy_server_block {
             windy_server_block.on_landed_upon(OnLandedUponArgs {
                 world,
+                block,
                 fall_distance,
                 entity,
             });
+        } else {
+            let reduced_fall_distance =
+                fall_distance * f64::from(1.0 - block.fall_distance_reduction);
+            entity.cause_fall_damage(entity, reduced_fall_distance, 1.0);
         }
     }
 
     pub fn update_entity_movement_after_fall_on(&self, block: &Block, entity: &dyn EntityBase) {
         if let Some(windy_server_block) = self.get_windy_server_block(block.id) {
             windy_server_block.update_entity_movement_after_fall_on(
-                UpdateEntityMovementAfterFallOnArgs { entity },
+                UpdateEntityMovementAfterFallOnArgs { block, entity },
             );
+        } else if block.bounce_restitution > 0.0 {
+            bounce_entity_after_fall(entity, f64::from(block.bounce_restitution));
         } else {
             stop_vertical_movement_after_fall(entity);
         }
@@ -1356,6 +1381,7 @@ impl BlockRegistry {
         position: &BlockPos,
         old_state_id: BlockStateId,
         moved: bool,
+        flags: BlockFlags,
     ) {
         let windy_server_block = self.get_windy_server_block(block.id);
         if let Some(windy_server_block) = windy_server_block {
@@ -1365,6 +1391,7 @@ impl BlockRegistry {
                 old_state_id,
                 position,
                 moved,
+                flags,
             });
         }
     }
@@ -1485,14 +1512,7 @@ impl BlockRegistry {
 
     #[must_use]
     pub fn get_windy_server_fluid(&self, fluid_id: u16) -> Option<&Arc<dyn FluidBehaviour>> {
-        self.fluids.get(&fluid_id).or_else(|| {
-            // Still fluids share behavior with their flowing counterpart
-            match fluid_id {
-                2 => self.fluids.get(&1),
-                4 => self.fluids.get(&3),
-                _ => None,
-            }
-        })
+        self.fluids.get(&fluid_id)
     }
 
     #[must_use]
@@ -1511,6 +1531,20 @@ impl BlockRegistry {
             });
         }
         false
+    }
+
+    #[must_use]
+    pub fn is_signal_source(&self, block: &Block, state: &BlockState) -> bool {
+        self.get_windy_server_block(block.id)
+            .is_some_and(|windy_server_block| {
+                BlockDirection::all().into_iter().any(|direction| {
+                    windy_server_block.emits_redstone_power(EmitsRedstonePowerArgs {
+                        block,
+                        state,
+                        direction,
+                    })
+                })
+            })
     }
 
     pub fn get_weak_redstone_power(
@@ -1607,11 +1641,13 @@ impl BlockRegistry {
         state: &BlockState,
         computation_type: PathComputationType,
     ) -> bool {
+        if block == &Block::WATER || block == &Block::LAVA {
+            return windy_server_data::fluid::Fluid::of_block_state(state.id).is_pathfindable();
+        }
         self.get_windy_server_block(block.id).map_or_else(
             || match computation_type {
-                PathComputationType::Water => {
-                    World::get_fluid_from_state_id(state.id).has_tag(&tag::Fluid::MINECRAFT_WATER)
-                }
+                PathComputationType::Water => windy_server_data::fluid::Fluid::of_block_state(state.id)
+                    .has_tag(&tag::Fluid::MINECRAFT_WATER),
                 PathComputationType::Land | PathComputationType::Air => !state.is_full_cube(),
             },
             |windy_server_block| windy_server_block.is_pathfindable(state, computation_type),

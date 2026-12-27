@@ -1,10 +1,16 @@
+use std::sync::Arc;
+
 use windy_server_macros::{Event, cancellable};
 use windy_server_util::math::position::BlockPos;
+
+use crate::world::World;
 
 /// An event that occurs when an entity takes damage from a block.
 #[cancellable]
 #[derive(Event, Clone)]
 pub struct EntityDamageByBlockEvent {
+    pub world: Arc<World>,
+
     /// The ID of the entity taking damage.
     pub entity_id: i32,
 

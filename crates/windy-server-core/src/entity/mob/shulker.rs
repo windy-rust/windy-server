@@ -2,10 +2,10 @@ use std::sync::atomic::{AtomicI32, AtomicU8, Ordering};
 use std::sync::{Arc, Weak};
 
 use crossbeam::atomic::AtomicCell;
-use windy_server_data::BlockDirection;
 use windy_server_data::damage::DamageType;
 use windy_server_data::entity::EntityType;
 use windy_server_data::sound::{Sound, SoundCategory};
+use windy_server_data::{Block, BlockDirection};
 use windy_server_nbt::compound::NbtCompound;
 use windy_server_protocol::codec::var_int::VarInt;
 use windy_server_protocol::java::client::play::CEntityPositionSync;
@@ -86,8 +86,11 @@ impl ShulkerEntity {
                 1,
                 LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 8.0),
             );
-            goal_selector.add_goal(4, Box::new(ShulkerAttackGoal::new(mob_arc.clone())));
-            goal_selector.add_goal(7, Box::new(ShulkerPeekGoal::new(mob_arc.clone())));
+            goal_selector.add_goal(
+                4,
+                Box::new(ShulkerAttackGoal::new(Arc::downgrade(&mob_arc))),
+            );
+            goal_selector.add_goal(7, Box::new(ShulkerPeekGoal::new(Arc::downgrade(&mob_arc))));
             goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
 
             target_selector.add_goal(
@@ -267,6 +270,7 @@ impl ShulkerEntity {
                         Vector3::new(0.0, 0.0, 0.0),
                         entity.yaw.load(),
                         entity.pitch.load(),
+                        entity.head_yaw.load(),
                         entity.on_ground.load(Ordering::Relaxed),
                     ),
                 );
@@ -302,6 +306,14 @@ impl ShulkerEntity {
 }
 
 impl Mob for ShulkerEntity {
+    fn is_monster_class(&self) -> bool {
+        false
+    }
+
+    fn mob_is_collidable(&self, _entity: Option<&dyn EntityBase>) -> bool {
+        self.mob_entity.living_entity.entity.is_alive()
+    }
+
     fn mob_write_nbt(&self, nbt: &mut NbtCompound) {
         nbt.put_byte("AttachFace", self.attach_face.load(Ordering::Relaxed) as i8);
         nbt.put_byte("PeekAmount", self.peek_amount.load(Ordering::Relaxed) as i8);
@@ -328,7 +340,7 @@ impl Mob for ShulkerEntity {
         0.0
     }
 
-    fn mob_tick(&self, _caller: &dyn EntityBase) {
+    fn mob_tick(&self, caller: &dyn EntityBase) {
         let entity = &self.mob_entity.living_entity.entity;
 
         if !entity.is_alive() {
@@ -344,6 +356,17 @@ impl Mob for ShulkerEntity {
         if !self.can_stay_at(&pos, face) {
             self.find_new_attachment();
         }
+
+        if self.get_attach_face() == BlockDirection::Down {
+            let below = entity.block_pos.load().down();
+            let world = entity.world.load_full();
+            let (block, state) = world.get_block_and_state(&below);
+            if block == &Block::BRITTLE_ICE {
+                world
+                    .block_registry
+                    .on_entity_step(block, &world, caller, &below, state, false);
+            }
+        }
     }
 
     fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
@@ -351,10 +374,7 @@ impl Mob for ShulkerEntity {
     }
 
     fn pre_damage(&self, damage_type: DamageType, _source: Option<&dyn EntityBase>) -> bool {
-        if self.is_closed() && damage_type == DamageType::ARROW {
-            return false;
-        }
-        true
+        !(self.is_closed() && damage_type == DamageType::ARROW)
     }
 
     fn modify_incoming_damage(&self, amount: f32, damage_type: DamageType) -> f32 {
@@ -369,12 +389,12 @@ impl Mob for ShulkerEntity {
 }
 
 struct ShulkerAttackGoal {
-    shulker: Arc<ShulkerEntity>,
+    shulker: Weak<ShulkerEntity>,
     attack_cooldown: AtomicI32,
 }
 
 impl ShulkerAttackGoal {
-    const fn new(shulker: Arc<ShulkerEntity>) -> Self {
+    const fn new(shulker: Weak<ShulkerEntity>) -> Self {
         Self {
             shulker,
             attack_cooldown: AtomicI32::new(20),
@@ -403,11 +423,15 @@ impl Goal for ShulkerAttackGoal {
 
     fn start(&mut self, _mob: &dyn Mob) {
         self.attack_cooldown.store(20, Ordering::Relaxed);
-        self.shulker.set_raw_peek(100);
+        if let Some(shulker) = self.shulker.upgrade() {
+            shulker.set_raw_peek(100);
+        }
     }
 
     fn stop(&mut self, _mob: &dyn Mob) {
-        self.shulker.set_raw_peek(0);
+        if let Some(shulker) = self.shulker.upgrade() {
+            shulker.set_raw_peek(0);
+        }
     }
 
     fn should_run_every_tick(&self) -> bool {
@@ -415,6 +439,9 @@ impl Goal for ShulkerAttackGoal {
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
+        let Some(shulker) = self.shulker.upgrade() else {
+            return;
+        };
         let mob_entity = mob.get_mob_entity();
         let target_arc = mob_entity.get_target();
 
@@ -447,7 +474,7 @@ impl Goal for ShulkerAttackGoal {
                 entity,
                 target.get_entity().entity_id,
                 target_pos,
-                self.shulker.get_attach_face().axis_of(),
+                shulker.get_attach_face().axis_of(),
             );
             world.spawn_entity_non_save(Arc::new(bullet));
 
@@ -465,12 +492,12 @@ impl Goal for ShulkerAttackGoal {
 }
 
 struct ShulkerPeekGoal {
-    shulker: Arc<ShulkerEntity>,
+    shulker: Weak<ShulkerEntity>,
     peek_time: AtomicI32,
 }
 
 impl ShulkerPeekGoal {
-    const fn new(shulker: Arc<ShulkerEntity>) -> Self {
+    const fn new(shulker: Weak<ShulkerEntity>) -> Self {
         Self {
             shulker,
             peek_time: AtomicI32::new(0),
@@ -480,6 +507,9 @@ impl ShulkerPeekGoal {
 
 impl Goal for ShulkerPeekGoal {
     fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        let Some(shulker) = self.shulker.upgrade() else {
+            return false;
+        };
         let has_target = mob.get_mob_entity().get_target().is_some();
         if has_target {
             return false;
@@ -488,8 +518,8 @@ impl Goal for ShulkerPeekGoal {
             return false;
         }
         let pos = mob.get_mob_entity().living_entity.entity.block_pos.load();
-        let face = self.shulker.get_attach_face();
-        self.shulker.can_stay_at(&pos, face)
+        let face = shulker.get_attach_face();
+        shulker.can_stay_at(&pos, face)
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
@@ -500,13 +530,18 @@ impl Goal for ShulkerPeekGoal {
     fn start(&mut self, mob: &dyn Mob) {
         let duration = 20 * (1 + mob.get_random().random_range(0..3));
         self.peek_time.store(duration, Ordering::Relaxed);
-        self.shulker.set_raw_peek(30);
+        if let Some(shulker) = self.shulker.upgrade() {
+            shulker.set_raw_peek(30);
+        }
     }
 
     fn stop(&mut self, _mob: &dyn Mob) {
-        let has_target = self.shulker.mob_entity.get_target().is_some();
+        let Some(shulker) = self.shulker.upgrade() else {
+            return;
+        };
+        let has_target = shulker.mob_entity.get_target().is_some();
         if !has_target {
-            self.shulker.set_raw_peek(0);
+            shulker.set_raw_peek(0);
         }
     }
 

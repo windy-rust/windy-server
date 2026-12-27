@@ -5,7 +5,6 @@ use windy_server_data::BlockDirection;
 use windy_server_data::BlockStateId;
 use windy_server_data::HorizontalFacingExt;
 use windy_server_data::block_properties::AttachFace;
-use windy_server_data::entity::EntityType;
 use windy_server_data::game_event::GameEvent;
 use windy_server_data::sound::{Sound, SoundCategory};
 use windy_server_macros::windy_server_block_from_tag;
@@ -24,16 +23,11 @@ use crate::block::{
     GetStateForNeighborUpdateArgs, NormalUseArgs, OnEntityCollisionArgs, OnPlaceArgs,
     OnScheduledTickArgs, OnStateReplacedArgs,
 };
+use crate::entity::projectile::abstract_arrow::is_abstract_arrow;
 use crate::world::World;
 
 fn is_stone_button(block: &Block) -> bool {
     block == &Block::STONE_BUTTON || block == &Block::POLISHED_BLACKSTONE_BUTTON
-}
-
-fn is_abstract_arrow(entity_type: &EntityType) -> bool {
-    entity_type == &EntityType::ARROW
-        || entity_type == &EntityType::SPECTRAL_ARROW
-        || entity_type == &EntityType::TRIDENT
 }
 
 fn get_sound(block: &Block, on: bool) -> Sound {

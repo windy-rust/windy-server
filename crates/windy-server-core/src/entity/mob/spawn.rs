@@ -4,16 +4,125 @@ use std::sync::Arc;
 
 use windy_server_data::attributes::Attributes;
 use windy_server_data::effect::StatusEffect;
-use windy_server_data::entity_variant::{HorseVariant, RabbitVariant};
+use windy_server_data::entity_variant::{AxolotlVariant, FoxVariant, HorseVariant, RabbitVariant};
 use rand::RngExt;
 
 use crate::entity::EntityBase;
 use crate::entity::attributes::{Modifier, ModifierOperation};
 use crate::entity::mob::MobEntity;
-use crate::entity::passive::fox::FoxVariant;
 use crate::world::World;
+use crate::world::brightness::light_level_curve;
+use windy_server_data::chunk::Biome;
+use windy_server_data::fluid::Fluid;
+use windy_server_util::math::boundingbox::BoundingBox;
+use windy_server_util::math::position::BlockPos;
+use windy_server_world::world::BlockAccessor;
 
-const RANDOM_SPAWN_BONUS_ID: &str = "minecraft:random_spawn_bonus";
+pub(crate) const RANDOM_SPAWN_BONUS_ID: &str = "minecraft:random_spawn_bonus";
+
+pub trait SpawnRuleLevel: BlockAccessor {
+    fn world(&self) -> &World;
+
+    fn get_sky_light_level(&self, pos: &BlockPos) -> u8;
+
+    fn get_block_light_level(&self, pos: &BlockPos) -> u8;
+
+    fn get_sky_darken(&self) -> u8;
+
+    fn get_biome(&self, pos: &BlockPos) -> &'static Biome;
+
+    fn get_fluid(&self, pos: &BlockPos) -> &'static Fluid {
+        Fluid::of_block_state(self.get_block_state_id(pos))
+    }
+
+    fn get_raw_brightness(&self, pos: &BlockPos, sky_darken: u8) -> u8 {
+        self.get_sky_light_level(pos)
+            .saturating_sub(sky_darken)
+            .max(self.get_block_light_level(pos))
+    }
+
+    fn get_max_local_raw_brightness(&self, pos: &BlockPos) -> u8 {
+        self.get_raw_brightness(pos, self.get_sky_darken())
+    }
+
+    fn get_pathfinding_cost_from_light_levels(&self, pos: &BlockPos) -> f32 {
+        light_level_curve(
+            self.get_max_local_raw_brightness(pos),
+            self.world().dimension.ambient_light,
+        ) - 0.5
+    }
+
+    fn contains_any_liquid(&self, bounding_box: BoundingBox) -> bool {
+        let min = BlockPos::new(
+            bounding_box.min.x.floor() as i32,
+            bounding_box.min.y.floor() as i32,
+            bounding_box.min.z.floor() as i32,
+        );
+        let max = BlockPos::new(
+            bounding_box.max.x.ceil() as i32 - 1,
+            bounding_box.max.y.ceil() as i32 - 1,
+            bounding_box.max.z.ceil() as i32 - 1,
+        );
+        BlockPos::iterate(min, max).any(|pos| self.get_fluid(&pos).id != Fluid::EMPTY.id)
+    }
+
+    fn is_space_empty(&self, bounding_box: BoundingBox) -> bool {
+        BlockPos::iterate(bounding_box.min_block_pos(), bounding_box.max_block_pos()).all(|pos| {
+            !World::check_collision(
+                &bounding_box,
+                pos,
+                self.get_block_state(&pos),
+                false,
+                |_| (),
+            )
+        })
+    }
+
+    fn can_see_sky(&self, pos: &BlockPos) -> bool {
+        let dimension = &self.world().dimension;
+        pos.0.y >= dimension.min_y
+            && pos.0.y < dimension.min_y + dimension.height
+            && self.get_sky_light_level(pos) >= crate::world::MAX_LIGHT_LEVEL
+    }
+}
+
+impl SpawnRuleLevel for World {
+    fn world(&self) -> &World {
+        self
+    }
+
+    fn get_sky_light_level(&self, pos: &BlockPos) -> u8 {
+        Self::get_sky_light_level(self, pos)
+    }
+
+    fn get_block_light_level(&self, pos: &BlockPos) -> u8 {
+        Self::get_block_light_level(self, pos).unwrap_or(0)
+    }
+
+    fn get_sky_darken(&self) -> u8 {
+        Self::get_sky_darken(self) as u8
+    }
+
+    fn get_biome(&self, pos: &BlockPos) -> &'static Biome {
+        Self::get_biome(self, pos)
+    }
+
+    fn get_pathfinding_cost_from_light_levels(&self, pos: &BlockPos) -> f32 {
+        Self::get_pathfinding_cost_from_light_levels(self, pos)
+    }
+
+    fn contains_any_liquid(&self, bounding_box: BoundingBox) -> bool {
+        Self::contains_any_liquid(self, bounding_box)
+    }
+
+    fn is_space_empty(&self, bounding_box: BoundingBox) -> bool {
+        Self::is_space_empty(self, bounding_box)
+    }
+
+    fn can_see_sky(&self, pos: &BlockPos) -> bool {
+        Self::can_see_sky(self, pos)
+    }
+}
 
 /// State shared by every mob of one spawn group (vanilla `SpawnGroupData`).
 pub enum SpawnGroupData {
@@ -46,6 +155,14 @@ pub enum SpawnGroupData {
     },
     Rabbit {
         variant: RabbitVariant,
+        group_size: u32,
+    },
+    Zombie {
+        is_baby: bool,
+        can_spawn_jockey: bool,
+    },
+    Axolotl {
+        types: [AxolotlVariant; 2],
         group_size: u32,
     },
 }

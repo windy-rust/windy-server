@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use windy_server_data::dimension::Dimension;
 use windy_server_data::tag::Taggable;
-use windy_server_data::world::WorldEvent;
 use windy_server_data::{Block, BlockDirection, tag};
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::random::RandomGenerator;
@@ -144,9 +143,5 @@ impl FireBlockBase {
                 base_entity.damage(args.entity, 1.0, DamageType::IN_FIRE);
             }
         }
-    }
-
-    fn broken(world: &World, block_pos: BlockPos) {
-        world.sync_world_event(WorldEvent::SoundExtinguishFire, block_pos, 0);
     }
 }

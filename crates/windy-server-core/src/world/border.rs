@@ -3,6 +3,7 @@ use windy_server_protocol::java::client::play::{
     CSetBorderWarningDelay, CSetBorderWarningDistance,
 };
 use windy_server_util::math::boundingbox::BoundingBox;
+use windy_server_util::math::vector3::Vector3;
 
 use crate::entity::Entity;
 use crate::net::java::JavaClient;
@@ -144,6 +145,22 @@ impl Worldborder {
         from_west.min(from_east).min(from_north).min(from_south)
     }
 
+    /// Pulls `x` and `z` just inside the border.
+    #[must_use]
+    pub fn clamp_to_bounds(&self, position: Vector3<f64>) -> Vector3<f64> {
+        let half = self.new_diameter / 2.0;
+        let inset = f64::from(1.0e-5f32);
+        Vector3::new(
+            position
+                .x
+                .clamp(self.center_x - half, self.center_x + half - inset),
+            position.y,
+            position
+                .z
+                .clamp(self.center_z - half, self.center_z + half - inset),
+        )
+    }
+
     #[must_use]
     pub fn is_within_bounds(&self, x: f64, z: f64, margin: f64) -> bool {
         let half = self.new_diameter / 2.0;
@@ -183,6 +200,42 @@ impl Worldborder {
     }
 
     #[must_use]
+    pub fn distance_to_border(&self, x: f64, z: f64) -> f64 {
+        let half = self.new_diameter / 2.0;
+        let from_west = x - (self.center_x - half);
+        let from_east = (self.center_x + half) - x;
+        let from_north = z - (self.center_z - half);
+        let from_south = (self.center_z + half) - z;
+        from_west.min(from_east).min(from_north).min(from_south)
+    }
+
+    #[must_use]
+    pub fn no_border_collision(&self, x: f64, z: f64, bounding_box: &BoundingBox) -> bool {
+        let half = self.new_diameter / 2.0;
+        let x_size = bounding_box.max.x - bounding_box.min.x;
+        let z_size = bounding_box.max.z - bounding_box.min.z;
+        let margin = x_size.abs().max(z_size.abs()).max(1.0);
+        let is_inside_close_to_border = self.distance_to_border(x, z) < margin * 2.0
+            && x >= self.center_x - half - margin
+            && x < self.center_x + half + margin
+            && z >= self.center_z - half - margin
+            && z < self.center_z + half + margin;
+        !is_inside_close_to_border
+            || (bounding_box.min.x >= self.center_x - half
+                && bounding_box.max.x <= self.center_x + half
+                && bounding_box.min.z >= self.center_z - half
+                && bounding_box.max.z <= self.center_z + half)
+    }
+
+    /// Vanilla `WorldBorder.isWithinBounds(AABB)`: checks half-open `[min, max)` border bounds.
+    #[must_use]
+    pub fn is_within_bounds_aabb(&self, bounding_box: &BoundingBox) -> bool {
+        let inset = f64::from(1.0e-5f32);
+        self.is_within_bounds(bounding_box.min.x, bounding_box.min.z, 0.0)
+            && self.is_within_bounds(bounding_box.max.x - inset, bounding_box.max.z - inset, 0.0)
+    }
+
+    #[must_use]
     pub fn contains_block(&self, x: i32, z: i32) -> bool {
         self.contains(f64::from(x), f64::from(z))
             && self.contains(f64::from(x + 1), f64::from(z + 1))
@@ -217,6 +270,9 @@ impl Worldborder {
 
 #[cfg(test)]
 mod tests {
+    use windy_server_util::math::boundingbox::BoundingBox;
+    use windy_server_util::math::vector3::Vector3;
+
     use super::Worldborder;
 
     fn centered_border(diameter: f64) -> Worldborder {
@@ -263,5 +319,19 @@ mod tests {
         assert_eq!(border.clamp_block(100, 100), (4, 4));
         assert_eq!(border.clamp_block(-100, -100), (-5, -5));
         assert_eq!(border.clamp_block(2, -3), (2, -3));
+    }
+
+    #[test]
+    fn is_within_bounds_aabb_checks_unrounded_border_edges() {
+        let border = centered_border(3.0); // [-1.5, 1.5)
+        let inside = BoundingBox::new(Vector3::new(-1.5, 0.0, -1.5), Vector3::new(1.5, 2.0, 1.5));
+        let crossing_max =
+            BoundingBox::new(Vector3::new(1.0, 0.0, 0.0), Vector3::new(1.51, 2.0, 1.0));
+        let outside_min =
+            BoundingBox::new(Vector3::new(-1.51, 0.0, 0.0), Vector3::new(0.0, 2.0, 1.0));
+
+        assert!(border.is_within_bounds_aabb(&inside));
+        assert!(!border.is_within_bounds_aabb(&crossing_max));
+        assert!(!border.is_within_bounds_aabb(&outside_min));
     }
 }

@@ -12,12 +12,13 @@ use windy_server_data::fluid::Fluid;
 use windy_server_data::tag::Taggable;
 use windy_server_data::{Block, BlockDirection, BlockState, BlockStateId, tag};
 use windy_server_macros::windy_server_block_from_tag;
+use windy_server_util::math::boundingbox::BoundingBox;
 use windy_server_util::math::position::BlockPos;
 use windy_server_world::tick::TickPriority;
 
 type FenceGateProperties = windy_server_data::block_properties::OakFenceGateLikeProperties;
 type FenceLikeProperties = windy_server_data::block_properties::OakFenceLikeProperties;
-type WallProperties = windy_server_data::block_properties::ResinBrickWallLikeProperties;
+type WallProperties = windy_server_data::block_properties::SnowBrickWallLikeProperties;
 
 #[windy_server_block_from_tag("minecraft:walls")]
 pub struct WallBlock;
@@ -39,7 +40,7 @@ impl BlockBehaviour for WallBlock {
             args.world.schedule_fluid_tick(
                 &Fluid::WATER,
                 *args.position,
-                Fluid::WATER.flow_speed as u8,
+                windy_server_data::fluid::Fluid::WATER.flow.tick_delay,
                 TickPriority::Normal,
             );
         }
@@ -58,6 +59,16 @@ pub fn compute_wall_state(
     block_pos: &BlockPos,
 ) -> BlockStateId {
     let (block_above, block_above_state) = world.get_block_and_state(&block_pos.up());
+    let above_is_full = if block_above.has_tag(&tag::Block::MINECRAFT_WALL_SIDE_SHAPE_OVERRIDE) {
+        let mut outline = block_above_state.get_block_outline_shapes();
+        let full = BoundingBox::full_block();
+        outline
+            .next()
+            .is_some_and(|shape| shape.min == full.min && shape.max == full.max)
+            && outline.next().is_none()
+    } else {
+        block_above_state.is_full_cube()
+    };
 
     for direction in HorizontalFacing::all() {
         let other_block_pos = block_pos.offset(direction.to_offset());
@@ -66,7 +77,7 @@ pub fn compute_wall_state(
         let connected = is_connected(block, direction, other_block, other_block_state);
 
         let shape = if connected {
-            let raise = if block_above_state.is_full_cube() {
+            let raise = if above_is_full {
                 true
             } else if block_above.has_tag(&tag::Block::MINECRAFT_WALLS) {
                 let other_props = WallProperties::from_state_id(block_above_state.id);

@@ -1,7 +1,8 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::{Arc, Weak};
 
 use windy_server_data::BlockState;
+use windy_server_data::damage::DamageType;
 use windy_server_data::data_component::DataComponent;
 use windy_server_data::data_component_impl::{DataComponentImpl, EquipmentSlot};
 use windy_server_data::entity::EntityType;
@@ -108,24 +109,18 @@ impl TraderLlamaEntity {
 }
 
 fn wandering_trader_holder(entity: &Entity) -> Option<Arc<dyn EntityBase>> {
-    entity
-        .leashed_to
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-        .filter(|holder| {
-            holder
-                .cast_any()
-                .downcast_ref::<WanderingTraderEntity>()
-                .is_some()
-        })
-        .cloned()
+    entity.get_leash_holder().filter(|holder| {
+        holder
+            .cast_any()
+            .downcast_ref::<WanderingTraderEntity>()
+            .is_some()
+    })
 }
 
 /// Targets whatever last hurt the wandering trader holding this llama's leash.
 struct DefendWanderingTraderGoal {
     track_target_goal: TrackTargetGoal,
-    target: Option<Arc<dyn EntityBase>>,
+    target: Option<Weak<dyn EntityBase>>,
     target_predicate: TargetPredicate,
     timestamp: i32,
 }
@@ -162,7 +157,7 @@ impl Goal for DefendWanderingTraderGoal {
         {
             return false;
         }
-        self.target = Some(attacker);
+        self.target = Some(Arc::downgrade(&attacker));
         true
     }
 
@@ -173,7 +168,7 @@ impl Goal for DefendWanderingTraderGoal {
     fn start(&mut self, mob: &dyn Mob) {
         self.track_target_goal.start_targeting(
             mob,
-            self.target.clone(),
+            self.target.as_ref().and_then(Weak::upgrade),
             TargetReason::TargetAttackedOwner,
         );
         if let Some(owner) = wandering_trader_holder(mob.get_entity())
@@ -206,11 +201,17 @@ impl Mob for TraderLlamaEntity {
     fn cause_fall_damage(
         &self,
         caller: &dyn EntityBase,
-        fall_distance: f32,
+        fall_distance: f64,
         damage_modifier: f32,
+        damage_type: DamageType,
     ) -> bool {
-        self.llama
-            .cause_fall_damage(caller, fall_distance, damage_modifier)
+        Mob::cause_fall_damage(
+            self.llama.as_ref(),
+            caller,
+            fall_distance,
+            damage_modifier,
+            damage_type,
+        )
     }
 
     fn mob_is_pushable(&self) -> bool {

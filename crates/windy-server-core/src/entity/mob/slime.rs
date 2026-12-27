@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 
 use windy_server_data::attributes::Attributes;
 use windy_server_data::entity::EntityType;
@@ -13,6 +13,7 @@ use windy_server_util::math::vector3::Vector3;
 use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::ai::target_match::TargetMatch;
 use crate::entity::custom_sound::CustomSound;
+use crate::entity::mob::spawn::SpawnRuleLevel;
 use crate::entity::{
     Entity, EntityBase,
     ai::goal::Goal,
@@ -25,7 +26,6 @@ use crate::entity::{
         spawn::EntitySpawnReason,
     },
 };
-use crate::world::World;
 use windy_server_util::random::RandomImpl;
 use rand::RngExt;
 
@@ -69,7 +69,7 @@ impl SlimeEntity {
             let target_selector = &mob_arc.entity.target_selector;
 
             goal_selector.add_goal(1, Box::new(CubeMobFloatGoal::new(weak.clone())));
-            goal_selector.add_goal(2, Box::new(SlimeAttackGoal::new(mob_arc.clone())));
+            goal_selector.add_goal(2, Box::new(SlimeAttackGoal::new(Arc::downgrade(&mob_arc))));
             goal_selector.add_goal(3, Box::new(CubeMobRandomDirectionGoal::new(weak.clone())));
             goal_selector.add_goal(5, Box::new(CubeMobKeepOnJumpingGoal::new(weak)));
 
@@ -161,11 +161,11 @@ impl SlimeEntity {
 
     pub fn check_slime_spawn_rules(
         entity_type: &'static EntityType,
-        world: &World,
+        world: &dyn SpawnRuleLevel,
         pos: &BlockPos,
         reason: EntitySpawnReason,
     ) -> bool {
-        if world.level_info.load().difficulty == Difficulty::Peaceful {
+        if world.world().level_info.load().difficulty == Difficulty::Peaceful {
             return false;
         }
         if reason.is_spawner() {
@@ -192,7 +192,7 @@ impl SlimeEntity {
 
         // Slime Chunk Spawning
         let chunk_pos = pos.chunk_position();
-        let world_seed = world.level.seed.0;
+        let world_seed = world.world().level.seed.0;
         let slime_seed = windy_server_util::random::seed_slime_chunk(
             chunk_pos.x,
             chunk_pos.y,
@@ -262,6 +262,10 @@ impl CustomSound for SlimeEntity {
 }
 
 impl Mob for SlimeEntity {
+    fn is_monster_class(&self) -> bool {
+        false
+    }
+
     fn xp_reward(&self) -> u32 {
         u32::try_from(self.get_size()).unwrap_or(0)
     }
@@ -375,12 +379,13 @@ impl Mob for SlimeEntity {
 }
 
 pub struct SlimeAttackGoal {
-    slime: Arc<SlimeEntity>,
+    slime: Weak<SlimeEntity>,
     grow_tired_timer: i32,
 }
 
 impl SlimeAttackGoal {
-    pub const fn new(slime: Arc<SlimeEntity>) -> Self {
+    #[must_use]
+    pub const fn new(slime: Weak<SlimeEntity>) -> Self {
         Self {
             slime,
             grow_tired_timer: 0,
@@ -389,29 +394,32 @@ impl SlimeAttackGoal {
 }
 
 impl Goal for SlimeAttackGoal {
-    fn can_start(&mut self, _mob: &dyn Mob) -> bool {
-        self.slime.entity.get_target().is_some()
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        mob.get_mob_entity().get_target().is_some()
     }
 
     fn start(&mut self, _mob: &dyn Mob) {
         self.grow_tired_timer = 300;
     }
 
-    fn should_continue(&mut self, _mob: &dyn Mob) -> bool {
-        self.slime.entity.get_target().is_some() && self.grow_tired_timer > 0
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        mob.get_mob_entity().get_target().is_some() && self.grow_tired_timer > 0
     }
 
     fn tick(&mut self, _mob: &dyn Mob) {
+        let Some(slime) = self.slime.upgrade() else {
+            return;
+        };
         self.grow_tired_timer -= 1;
-        if let Some(target) = self.slime.entity.get_target() {
+        if let Some(target) = slime.entity.get_target() {
             let pos = target.get_entity().pos.load();
-            let my_pos = self.slime.entity.living_entity.entity.pos.load();
+            let my_pos = slime.entity.living_entity.entity.pos.load();
             let dx = pos.x - my_pos.x;
             let dz = pos.z - my_pos.z;
             let yaw = dx.atan2(dz).to_degrees() as f32;
-            self.slime.cube_data().target_yaw.store(yaw);
+            slime.cube_data().target_yaw.store(yaw);
         }
-        self.slime
+        slime
             .cube_data()
             .is_aggressive
             .store(true, Ordering::Relaxed);

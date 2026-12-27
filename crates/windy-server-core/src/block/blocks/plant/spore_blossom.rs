@@ -1,6 +1,5 @@
 use crate::block::{BlockBehaviour, CanPlaceAtArgs};
 use crate::block::{GetStateForNeighborUpdateArgs, blocks::plant::PlantBlockBase};
-use crate::world::World;
 use windy_server_data::tag::Taggable;
 use windy_server_data::{Block, BlockDirection, BlockStateId, tag};
 use windy_server_macros::windy_server_block;
@@ -38,6 +37,7 @@ impl PlantBlockBase for SporeBlossomBlock {
         let ceiling_state = block_accessor.get_block_state(&block_pos.up());
         let here_state = block_accessor.get_block_state(block_pos);
         ceiling_state.is_center_solid(BlockDirection::Down)
-            && !World::get_fluid_from_state_id(here_state.id).has_tag(&tag::Fluid::MINECRAFT_WATER)
+            && !windy_server_data::fluid::Fluid::of_block_state(here_state.id)
+                .has_tag(&tag::Fluid::MINECRAFT_WATER)
     }
 }

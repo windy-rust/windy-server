@@ -9,22 +9,45 @@ license.workspace = true
 [lib]
 doctest = false
 
-[features]
-# Plugins built against the v0.2 API. Off until the v0.2 ABI is finished; without it a v0.2
-# plugin is rejected at load time and the v0.2 host stays out of the server binary.
-v0_2 = ["dep:windy-server-wasm-host-v0_2"]
-
 [dependencies]
 windy-server-core.workspace = true
-windy-server-wasm-host-common.workspace = true
-windy-server-wasm-host-v0_1.workspace = true
-windy-server-wasm-host-v0_2 = { workspace = true, optional = true }
+windy-server-native-wit.workspace = true
 windy-server-plugin-runtime.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = [
+    "macros",
+    "rt-multi-thread",
+    "sync",
+    "time",
+] }
 tracing.workspace = true
 wasmtime = { workspace = true }
 wasmtime-wasi = { workspace = true }
 wasmtime-wasi-http = { workspace = true }
+
+windy-server-config.workspace = true
+windy-server-data = { workspace = true, features = ["default"] }
+windy-server-inventory.workspace = true
+windy-server-macros.workspace = true
+windy-server-nbt.workspace = true
+windy-server-protocol = { workspace = true, features = ["default"] }
+windy-server-util.workspace = true
+windy-server-world.workspace = true
+bytes.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
+time = { workspace = true, features = ["parsing", "macros", "local-offset"] }
+uuid.workspace = true
+wasmparser.workspace = true
+windy-server-auth.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+hyper = { workspace = true }
+postcard = { workspace = true }
+serde.workspace = true
+thiserror.workspace = true
+tracing-serde-structured = { workspace = true }
+wasm-encoder.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

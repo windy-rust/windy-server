@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use windy_server_protocol::java::client::login::CEncryptionRequest;
 use rsa::pkcs8::EncodePublicKey;
-use rsa::{Pkcs1v15Encrypt, RsaPrivateKey};
+use rsa::{Pkcs1v15Encrypt, PrivateKey as RsaPrivateKey};
 use sha1::Sha1;
 use sha2::Digest;
 use tracing::{debug, error};
@@ -55,6 +55,7 @@ impl KeyStore {
         should_authenticate: bool,
     ) -> CEncryptionRequest<'a> {
         CEncryptionRequest::new(
+            0,
             server_id,
             &self.public_key_der,
             verification_token,

@@ -103,18 +103,11 @@ impl BedrockClient {
             },
         );
 
-        if entity.has_vehicle() {
-            let vehicle = entity
-                .vehicle
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            if let Some(vehicle) = vehicle {
-                vehicle.set_paddle_state(
-                    flags.get(InputData::PaddlingLeft as usize),
-                    flags.get(InputData::PaddlingRight as usize),
-                );
-            }
+        if let Some(vehicle) = entity.get_vehicle() {
+            vehicle.set_paddle_state(
+                flags.get(InputData::PaddlingLeft as usize),
+                flags.get(InputData::PaddlingRight as usize),
+            );
         }
 
         // Inventory moves can ride inside the input packet, like the standalone request
@@ -208,6 +201,8 @@ impl BedrockClient {
             drop(awaiting);
             // Bedrock sends no `PlayerLoaded` after a respawn, reaching the spawn stands in
             player.set_client_loaded(true);
+            // Vanilla `handleAcceptTeleportPacket` -> `getChunkSource().move(player)`
+            chunker::update_position(player);
         } else if self
             .teleport_unconfirmed_inputs
             .fetch_add(1, Ordering::Relaxed)

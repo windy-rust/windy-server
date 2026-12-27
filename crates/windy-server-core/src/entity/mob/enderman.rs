@@ -7,6 +7,7 @@ use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::ai::target_match::TargetMatch;
 use crate::entity::attributes::Modifier;
 use crate::entity::attributes::ModifierOperation;
+use crate::entity::mob::spawn::SpawnRuleLevel;
 use windy_server_data::{BlockStateId, attributes::Attributes};
 
 use crossbeam::atomic::AtomicCell;
@@ -45,7 +46,10 @@ use crate::entity::{
         neutral::{NeutralData, NeutralMob},
     },
     player::Player,
-    projectile::splash_potion::SplashPotionEntity,
+    projectile::{
+        lingering_potion::LingeringPotionEntity,
+        splash_potion::{SplashPotionEntity, hurts_water_sensitive_entities},
+    },
 };
 use crate::world::World;
 use crate::world::game_event::GameEventContext;
@@ -115,7 +119,7 @@ impl EndermanEntity {
             let target_selector = &mob_arc.mob_entity.target_selector;
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
-            goal_selector.add_goal(1, Box::new(ChasePlayerGoal::new(mob_arc.clone())));
+            goal_selector.add_goal(1, Box::new(ChasePlayerGoal::new(Arc::downgrade(&mob_arc))));
             goal_selector.add_goal(2, Box::new(MeleeAttackGoal::new(1.0, false)));
             goal_selector.add_goal(
                 7,
@@ -126,10 +130,10 @@ impl EndermanEntity {
                 LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 8.0),
             );
             goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
-            goal_selector.add_goal(10, Box::new(PlaceBlockGoal::new(mob_arc.clone())));
-            goal_selector.add_goal(11, Box::new(PickUpBlockGoal::new(mob_arc.clone())));
+            goal_selector.add_goal(10, Box::new(PlaceBlockGoal::new(Arc::downgrade(&mob_arc))));
+            goal_selector.add_goal(11, Box::new(PickUpBlockGoal::new(Arc::downgrade(&mob_arc))));
 
-            target_selector.add_goal(1, Box::new(TeleportTowardsPlayerGoal::new(mob_arc.clone())));
+            target_selector.add_goal(1, Box::new(TeleportTowardsPlayerGoal::new(&mob_arc)));
             target_selector.add_goal(2, Box::new(RevengeGoal::new(true)));
             hunting::apply(target_selector, &mob_arc.mob_entity, ENDERMAN_HUNTS);
             target_selector.add_goal(4, ResetUniversalAngerGoal::new(false));
@@ -250,6 +254,10 @@ impl EndermanEntity {
         }
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "matches Mob::apply_mob_target signature"
+    )]
     pub fn set_target(&self, target: Option<Arc<dyn EntityBase>>) {
         let is_some = target.is_some();
         let mut mob_target = self
@@ -260,6 +268,7 @@ impl EndermanEntity {
         let target_id = target.as_ref().map(|target| target.get_entity().entity_id);
         let current_target_id = mob_target
             .as_ref()
+            .and_then(Weak::upgrade)
             .map(|target| target.get_entity().entity_id);
         // `set_mob_target` refreshes an unchanged target, which must not restart the timer.
         if current_target_id != target_id {
@@ -275,7 +284,7 @@ impl EndermanEntity {
             self.target_change_time
                 .store(target_change_time, Ordering::Relaxed);
         }
-        *mob_target = target;
+        *mob_target = target.as_ref().map(Arc::downgrade);
         drop(mob_target);
 
         if is_some {
@@ -411,8 +420,20 @@ impl NeutralMob for EndermanEntity {
 }
 
 impl Mob for EndermanEntity {
+    fn get_walk_target_value_in(
+        &self,
+        _pos: &windy_server_util::math::position::BlockPos,
+        _level: &dyn SpawnRuleLevel,
+    ) -> f32 {
+        0.0
+    }
+
     fn is_sensitive_to_water(&self) -> bool {
         true
+    }
+
+    fn projectile_receives_side_effects_on_hit(&self, was_hurt: bool) -> bool {
+        was_hurt
     }
 
     fn as_neutral(&self) -> Option<&dyn NeutralMob> {
@@ -548,20 +569,6 @@ impl Mob for EndermanEntity {
         self.set_target(target);
     }
 
-    fn mob_tick(&self, caller: &dyn EntityBase) {
-        let entity = &self.mob_entity.living_entity.entity;
-        if !entity.is_alive() {
-            return;
-        }
-
-        let world = entity.world.load();
-        let raining_at_feet = world.is_raining_at(&entity.block_pos.load());
-        let raining_at_head = world.is_raining_at(&entity.bounding_box.load().max_block_pos());
-        if entity.touching_water.load(Ordering::SeqCst) || raining_at_feet || raining_at_head {
-            caller.damage(caller, 1.0, DamageType::DROWN);
-        }
-    }
-
     fn pre_damage_with_context(
         &self,
         damage_type: DamageType,
@@ -576,9 +583,7 @@ impl Mob for EndermanEntity {
             self.repeatedly_try_to_teleport();
             return false;
         }
-        if let Some(potion) = source.and_then(as_splash_potion)
-            && !potion.hurts_water_sensitive_entities()
-        {
+        if source.and_then(thrown_potion_hurts_water_sensitive) == Some(false) {
             self.repeatedly_try_to_teleport();
             return false;
         }
@@ -592,7 +597,10 @@ impl Mob for EndermanEntity {
         source: Option<&dyn EntityBase>,
         cause: Option<&dyn EntityBase>,
     ) {
-        if source.and_then(as_splash_potion).is_some() {
+        if source
+            .and_then(thrown_potion_hurts_water_sensitive)
+            .is_some()
+        {
             self.repeatedly_try_to_teleport();
             return;
         }
@@ -608,6 +616,15 @@ impl Mob for EndermanEntity {
     }
 }
 
-fn as_splash_potion(entity: &dyn EntityBase) -> Option<&SplashPotionEntity> {
-    entity.cast_any().downcast_ref::<SplashPotionEntity>()
+/// `None` unless `entity` is a thrown splash or lingering potion.
+fn thrown_potion_hurts_water_sensitive(entity: &dyn EntityBase) -> Option<bool> {
+    let any = entity.cast_any();
+    let stack = match any.downcast_ref::<SplashPotionEntity>() {
+        Some(potion) => &potion.item_stack,
+        None => &any.downcast_ref::<LingeringPotionEntity>()?.item_stack,
+    };
+    let stack = stack
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some(hurts_water_sensitive_entities(&stack))
 }

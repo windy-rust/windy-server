@@ -1,5 +1,5 @@
 use crate::entity::projectile::owner::ProjectileOwner;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 use windy_server_data::damage::DamageType;
 use windy_server_util::math::vector3::Vector3;
@@ -25,8 +25,6 @@ impl LlamaSpitEntity {
         let thrown = ThrownItemEntity {
             entity,
             owner: ProjectileOwner::none(),
-            collides_with_projectiles: false,
-            has_hit: AtomicBool::new(false),
             gravity: LLAMA_SPIT_GRAVITY,
         };
 
@@ -47,8 +45,6 @@ impl LlamaSpitEntity {
         let thrown = ThrownItemEntity {
             entity,
             owner: ProjectileOwner::new(Some(shooter)),
-            collides_with_projectiles: false,
-            has_hit: AtomicBool::new(false),
             gravity: LLAMA_SPIT_GRAVITY,
         };
 
@@ -61,12 +57,12 @@ impl EntityBase for LlamaSpitEntity {
         Some(&self.thrown.owner)
     }
 
-    fn tick(&self, caller: &dyn EntityBase, _server: &Server) {
+    fn tick(&self, caller: &dyn EntityBase, server: &Server) {
         if self.get_entity().touching_water.load(Ordering::Relaxed) {
             self.get_entity().remove();
             return;
         }
-        self.thrown.process_tick(caller);
+        self.thrown.process_tick(caller, server);
     }
 
     fn get_entity(&self) -> &Entity {
@@ -91,14 +87,21 @@ impl EntityBase for LlamaSpitEntity {
             let world = self.get_entity().world.load();
             let owner = self.thrown.owner.get(&world);
 
-            let _ = entity.damage_with_context(
+            if entity.damage_with_context(
                 entity.as_ref(),
                 1.0,
                 DamageType::SPIT,
                 Some(hit_pos),
-                Some(self.get_entity()),
+                Some(self),
                 owner.as_deref(),
-            );
+            ) {
+                crate::enchantment::EnchantmentHelper::do_post_attack_effects(
+                    entity.as_ref(),
+                    owner.as_deref(),
+                    Some(self),
+                    DamageType::SPIT,
+                );
+            }
         }
     }
 }

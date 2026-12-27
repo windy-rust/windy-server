@@ -249,35 +249,51 @@ impl ItemFrameEntity {
                 .is_some_and(Player::is_creative)
         });
 
-        if is_creative_player {
+        if is_creative_player
+            || !self
+                .entity
+                .world
+                .load()
+                .level_info
+                .load()
+                .game_rules
+                .entity_drops
+        {
             return;
         }
 
-        let world = self.entity.world.load();
-        let pos = self.entity.block_pos.load();
-
+        let y_item_offset = if self.get_facing() == BlockDirection::Down {
+            -0.25
+        } else {
+            0.0
+        };
+        let offset = Vector3::new(0.0, y_item_offset, 0.0);
         if with_frame {
-            world.drop_stack(&pos, self.get_frame_item_stack_with_data());
+            self.entity
+                .spawn_at_location_with_offset(self.get_frame_item_stack_with_data(), offset);
         }
 
         if !item_stack.is_empty() {
             let drop_chance = self.item_drop_chance.load();
             if rand::random::<f32>() < drop_chance {
-                world.drop_stack(&pos, item_stack);
+                self.entity
+                    .spawn_at_location_with_offset(item_stack, offset);
             }
         }
     }
 }
 
 impl EntityBase for ItemFrameEntity {
+    fn can_hit(&self) -> bool {
+        true
+    }
+
     fn write_custom_nbt(&self, nbt: &mut NbtCompound) {
         let item = self
             .item_stack
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !item.is_empty() {
-            let mut item_compound = NbtCompound::new();
-            item.write_item_stack(&mut item_compound);
+        if let Some(item_compound) = item.to_nbt() {
             nbt.put_compound("Item", item_compound);
         }
         nbt.put_float("ItemDropChance", self.item_drop_chance.load());

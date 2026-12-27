@@ -401,18 +401,8 @@ impl WitherEntity {
         let entity = &self.mob_entity.living_entity.entity;
         let world = entity.world.load();
 
-        if world.level_info.load().difficulty == Difficulty::Peaceful {
-            self.remove_all_bossbar(&world);
-            entity.remove();
-            return false;
-        }
-
         if !entity.is_alive() || self.mob_entity.living_entity.health.load() <= 0.0 {
             self.remove_all_bossbar(&world);
-            if !self.dropped_loot.swap(true, Ordering::SeqCst) {
-                let pos = entity.block_pos.load();
-                world.drop_stack(&pos, ItemStack::new(1, &Item::NETHER_STAR));
-            }
             return false;
         }
 
@@ -434,14 +424,15 @@ impl WitherEntity {
             if new_count <= 0 {
                 let pos = entity.pos.load();
                 let eye_y = pos.y + entity.get_eye_height();
-                world.explode(
+                world.explode_from(
+                    self,
                     Vector3::new(pos.x, eye_y, pos.z),
                     7.0,
                     ExplosionInteraction::Mob,
                 );
 
                 if !entity.silent.load(Ordering::Relaxed) {
-                    world.sync_world_event(
+                    world.sync_global_world_event(
                         WorldEvent::SoundWitherBossSpawn,
                         entity.block_pos.load(),
                         0,
@@ -451,7 +442,7 @@ impl WitherEntity {
 
             self.set_invulnerable_ticks(new_count);
             if tick_count % 10 == 0 {
-                self.mob_entity.living_entity.heal(10.0);
+                self.mob_entity.living_entity.heal_naturally(10.0);
             }
         } else {
             let living = &self.mob_entity.living_entity;
@@ -584,7 +575,7 @@ impl WitherEntity {
             }
 
             if tick_count % 20 == 0 {
-                living.heal(1.0);
+                living.heal_naturally(1.0);
             }
             let max_health = living.get_max_health();
             let health = living.health.load();
@@ -601,6 +592,14 @@ impl WitherEntity {
 impl Mob for WitherEntity {
     fn on_removed(&self) {
         self.remove_all_bossbar(&self.get_entity().world.load());
+    }
+
+    fn remove_when_far_away(&self, _distance_sq: f64) -> bool {
+        false
+    }
+
+    fn mob_can_use_portal(&self) -> bool {
+        false
     }
 
     fn get_mob_entity(&self) -> &MobEntity {
@@ -653,23 +652,33 @@ impl Mob for WitherEntity {
             if self.is_powered()
                 && (src_type == &EntityType::ARROW
                     || src_type == &EntityType::SPECTRAL_ARROW
+                    || src_type == &EntityType::TRIDENT
                     || src_type == &EntityType::WIND_CHARGE
-                    || src_type == &EntityType::BREEZE_WIND_CHARGE)
+                    || src_type == &EntityType::BREEZE_WIND_CHARGE
+                    || src_type == &EntityType::ICE_BALL)
             {
                 return false;
             }
         }
 
-        if self.get_invulnerable_ticks() > 0
-            && !damage_type.has_tag(&tag::DamageType::MINECRAFT_BYPASSES_INVULNERABILITY)
-        {
-            return false;
-        }
-
-        true
+        self.get_invulnerable_ticks() <= 0
+            || damage_type.has_tag(&tag::DamageType::MINECRAFT_BYPASSES_INVULNERABILITY)
     }
 
     fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
+        let living = &self.mob_entity.living_entity;
+        // Vanilla `dropCustomDeathLoot` runs from `LivingEntity.die` inside the lethal hit,
+        // only with `mob_drops` on. Dropping here instead of on a later tick means a save
+        // between the hit and that tick can't lose the star; `dead` is never persisted.
+        // Two lethal hits from parallel entity ticks can both get here, so drop once.
+        if living.dead.load(Ordering::Relaxed) && !self.dropped_loot.swap(true, Ordering::SeqCst) {
+            let world = living.entity.world.load_full();
+            if world.level_info.load().game_rules.mob_drops {
+                let pos = living.entity.block_pos.load();
+                world.drop_stack(&pos, ItemStack::new(1, &Item::NETHER_STAR));
+            }
+        }
+
         if self.destroy_blocks_tick.load(Ordering::Relaxed) <= 0 {
             self.destroy_blocks_tick.store(20, Ordering::Relaxed);
         }
@@ -682,12 +691,7 @@ impl Mob for WitherEntity {
     fn post_tick(&self) {
         let entity = &self.mob_entity.living_entity.entity;
         if !entity.is_alive() || self.mob_entity.living_entity.health.load() <= 0.0 {
-            let world = entity.world.load_full();
-            self.remove_all_bossbar(&world);
-            if !self.dropped_loot.swap(true, Ordering::SeqCst) {
-                let pos = entity.get_entity().block_pos.load();
-                world.drop_stack(&pos, ItemStack::new(1, &Item::NETHER_STAR));
-            }
+            self.remove_all_bossbar(&entity.world.load_full());
         } else {
             self.update_bossbar(&entity.world.load(), self.bossbar_progress.load());
         }

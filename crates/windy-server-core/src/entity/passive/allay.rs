@@ -275,12 +275,6 @@ impl AllayEntity {
         {
             return false;
         }
-        if self
-            .mob_entity
-            .mob_interact(player, stack, self.can_be_leashed())
-        {
-            return true;
-        }
         let entity = self.get_entity();
         let world = entity.world.load();
         let sound;
@@ -516,24 +510,9 @@ impl Mob for AllayEntity {
                 stored.get_max_stack_size() - stored.item_count
             })
         };
-        let living = &self.mob_entity.living_entity;
-        if count == 0 || !living.pickup(item.get_entity(), u32::from(count)) {
-            return;
-        }
-        living.on_item_pickup(item);
-        let empty = {
-            let mut ground = item
-                .get_item_stack()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            self.add_item(&mut ground);
-            ground.is_empty()
-        };
-        if empty {
-            item.get_entity().remove();
-        } else {
-            item.init_data_tracker();
-        }
+        self.mob_entity
+            .living_entity
+            .pick_up_from(item, count, |ground| self.add_item(ground));
     }
 
     fn post_tick(&self) {
@@ -541,7 +520,7 @@ impl Mob for AllayEntity {
         let entity = self.get_entity();
         let tick = entity.tick_count.load(Ordering::Relaxed);
         if !self.mob_entity.living_entity.is_dead_or_dying() && tick % 10 == 0 {
-            self.mob_entity.living_entity.heal(1.0);
+            self.mob_entity.living_entity.heal_naturally(1.0);
         }
         if self.is_dancing()
             && tick % 20 == 0
@@ -577,13 +556,7 @@ impl Mob for AllayEntity {
             .inventory
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let items = if stack.is_empty() {
-            Vec::new()
-        } else {
-            let mut item = NbtCompound::new();
-            stack.write_item_stack(&mut item);
-            vec![NbtTag::Compound(item)]
-        };
+        let items = stack.to_nbt().map(NbtTag::Compound).into_iter().collect();
         nbt.put_list("Inventory", items);
         nbt.put_compound(
             "listener",

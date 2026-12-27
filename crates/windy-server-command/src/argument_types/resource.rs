@@ -185,50 +185,9 @@ impl<S: crate::source::CommandSource> ArgumentType<S> for ResourceArgument {
                 .filter_and_suggest_iter(enchantments)
                 .build()
         } else if self.0 == MOB_EFFECT_REGISTRY {
-            let effects = [
-                &windy_server_data::effect::StatusEffect::ABSORPTION,
-                &windy_server_data::effect::StatusEffect::BAD_OMEN,
-                &windy_server_data::effect::StatusEffect::BLINDNESS,
-                &windy_server_data::effect::StatusEffect::BREATH_OF_THE_NAUTILUS,
-                &windy_server_data::effect::StatusEffect::CONDUIT_POWER,
-                &windy_server_data::effect::StatusEffect::DARKNESS,
-                &windy_server_data::effect::StatusEffect::DOLPHINS_GRACE,
-                &windy_server_data::effect::StatusEffect::FIRE_RESISTANCE,
-                &windy_server_data::effect::StatusEffect::GLOWING,
-                &windy_server_data::effect::StatusEffect::HASTE,
-                &windy_server_data::effect::StatusEffect::HEALTH_BOOST,
-                &windy_server_data::effect::StatusEffect::HERO_OF_THE_VILLAGE,
-                &windy_server_data::effect::StatusEffect::HUNGER,
-                &windy_server_data::effect::StatusEffect::INFESTED,
-                &windy_server_data::effect::StatusEffect::INSTANT_DAMAGE,
-                &windy_server_data::effect::StatusEffect::INSTANT_HEALTH,
-                &windy_server_data::effect::StatusEffect::INVISIBILITY,
-                &windy_server_data::effect::StatusEffect::JUMP_BOOST,
-                &windy_server_data::effect::StatusEffect::LEVITATION,
-                &windy_server_data::effect::StatusEffect::LUCK,
-                &windy_server_data::effect::StatusEffect::MINING_FATIGUE,
-                &windy_server_data::effect::StatusEffect::NAUSEA,
-                &windy_server_data::effect::StatusEffect::NIGHT_VISION,
-                &windy_server_data::effect::StatusEffect::OOZING,
-                &windy_server_data::effect::StatusEffect::POISON,
-                &windy_server_data::effect::StatusEffect::RAID_OMEN,
-                &windy_server_data::effect::StatusEffect::REGENERATION,
-                &windy_server_data::effect::StatusEffect::RESISTANCE,
-                &windy_server_data::effect::StatusEffect::SATURATION,
-                &windy_server_data::effect::StatusEffect::SLOW_FALLING,
-                &windy_server_data::effect::StatusEffect::SLOWNESS,
-                &windy_server_data::effect::StatusEffect::SPEED,
-                &windy_server_data::effect::StatusEffect::STRENGTH,
-                &windy_server_data::effect::StatusEffect::TRIAL_OMEN,
-                &windy_server_data::effect::StatusEffect::UNLUCK,
-                &windy_server_data::effect::StatusEffect::WATER_BREATHING,
-                &windy_server_data::effect::StatusEffect::WEAKNESS,
-                &windy_server_data::effect::StatusEffect::WEAVING,
-                &windy_server_data::effect::StatusEffect::WIND_CHARGED,
-                &windy_server_data::effect::StatusEffect::WITHER,
-            ]
-            .iter()
-            .map(|e| e.minecraft_name.to_string());
+            let effects = windy_server_data::effect::StatusEffect::ALL
+                .iter()
+                .map(|e| e.minecraft_name.to_string());
             suggestions_builder.filter_and_suggest_iter(effects).build()
         } else if self.0 == DAMAGE_TYPE_REGISTRY {
             let types = DAMAGE_TYPES

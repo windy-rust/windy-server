@@ -12,6 +12,8 @@ use windy_server_data::item::Item;
 use windy_server_data::tag::{Tag, Taggable};
 use windy_server_util::math::vector3::Vector3;
 
+use rand::RngExt;
+
 const DEFAULT_STOP_DISTANCE: f64 = 2.5;
 /// Following stops once the player moves further than this while being watched.
 const SCARE_RANGE_SQ: f64 = 36.0;
@@ -27,6 +29,7 @@ enum TemptItems {
 pub enum TemptNavigation {
     Path,
     CubeMob(Weak<dyn CubeMob>),
+    MoveControl,
 }
 
 pub struct TemptGoal {
@@ -35,7 +38,7 @@ pub struct TemptGoal {
     tempt_items: TemptItems,
     can_scare: bool,
     stop_distance: f64,
-    target_player: Option<Arc<Player>>,
+    target_player: Option<Weak<Player>>,
     watched_pos: Vector3<f64>,
     watched_yaw: f32,
     watched_pitch: f32,
@@ -52,9 +55,19 @@ impl TemptGoal {
 
     #[must_use]
     pub fn with_tag(speed: f64, tag: &'static Tag, can_scare: bool) -> Self {
+        Self::with_tag_and_stop_distance(speed, tag, can_scare, DEFAULT_STOP_DISTANCE)
+    }
+
+    #[must_use]
+    pub fn with_tag_and_stop_distance(
+        speed: f64,
+        tag: &'static Tag,
+        can_scare: bool,
+        stop_distance: f64,
+    ) -> Self {
         Self {
             tempt_items: TemptItems::Tag(tag),
-            ..Self::new(speed, &[], can_scare)
+            ..Self::with_stop_distance(speed, &[], can_scare, stop_distance)
         }
     }
 
@@ -98,13 +111,39 @@ impl TemptGoal {
     }
 
     #[must_use]
+    pub fn with_predicate_and_stop_distance(
+        speed: f64,
+        predicate: fn(&dyn Mob, &windy_server_data::item_stack::ItemStack) -> bool,
+        can_scare: bool,
+        stop_distance: f64,
+    ) -> Self {
+        Self {
+            tempt_items: TemptItems::Predicate(predicate),
+            ..Self::with_stop_distance(speed, &[], can_scare, stop_distance)
+        }
+    }
+
+    #[must_use]
+    pub fn for_non_pathfinders(
+        speed: f64,
+        predicate: fn(&dyn Mob, &windy_server_data::item_stack::ItemStack) -> bool,
+        can_scare: bool,
+        stop_distance: f64,
+    ) -> Self {
+        Self {
+            navigation: TemptNavigation::MoveControl,
+            ..Self::with_predicate_and_stop_distance(speed, predicate, can_scare, stop_distance)
+        }
+    }
+
+    #[must_use]
     pub const fn is_running(&self) -> bool {
         self.running
     }
 
     #[must_use]
-    pub const fn target_player(&self) -> Option<&Arc<Player>> {
-        self.target_player.as_ref()
+    pub fn target_player(&self) -> Option<Arc<Player>> {
+        self.target_player.as_ref().and_then(Weak::upgrade)
     }
 
     pub const fn set_can_scare(&mut self, can_scare: bool) {
@@ -162,6 +201,13 @@ impl TemptGoal {
                     cube.cube_data().speed_modifier.store(Some(0.0));
                 }
             }
+            TemptNavigation::MoveControl => {
+                mob.get_mob_entity()
+                    .move_control
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .set_wait();
+            }
         }
     }
 
@@ -182,6 +228,17 @@ impl TemptGoal {
                     data.target_yaw.store(cube.get_entity().yaw.load());
                     data.is_aggressive.store(true, Ordering::Relaxed);
                 }
+            }
+            TemptNavigation::MoveControl => {
+                let mob_pos = mob.get_entity().pos.load();
+                let player_eye = player.eye_position();
+                let factor = mob.get_random().random::<f64>();
+                let target = mob_pos + (player_eye - mob_pos) * factor;
+                mob.get_mob_entity()
+                    .move_control
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .set_wanted_position(target.x, target.y, target.z, self.speed);
             }
         }
     }
@@ -206,8 +263,10 @@ impl Goal for TemptGoal {
             speed: if tempted { self.speed } else { 0.0 },
             links: self
                 .target_player
-                .iter()
+                .as_ref()
+                .and_then(Weak::upgrade)
                 .map(|player| player.entity_id())
+                .into_iter()
                 .collect(),
             ..GoalReach::default()
         })
@@ -218,13 +277,13 @@ impl Goal for TemptGoal {
             self.cooldown -= 1;
             return false;
         }
-        self.target_player = self.find_tempting_player(mob);
+        self.target_player = self.find_tempting_player(mob).as_ref().map(Arc::downgrade);
         self.target_player.is_some()
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
         if self.can_scare {
-            let Some(player) = self.target_player.clone() else {
+            let Some(player) = self.target_player.as_ref().and_then(Weak::upgrade) else {
                 return false;
             };
             let entity = player.get_entity();
@@ -252,14 +311,14 @@ impl Goal for TemptGoal {
     }
 
     fn start(&mut self, _mob: &dyn Mob) {
-        if let Some(player) = self.target_player.clone() {
+        if let Some(player) = self.target_player.as_ref().and_then(Weak::upgrade) {
             self.watch(&player);
         }
         self.running = true;
     }
 
     fn tick(&mut self, mob: &dyn Mob) {
-        let Some(player) = &self.target_player else {
+        let Some(player) = self.target_player.as_ref().and_then(Weak::upgrade) else {
             return;
         };
         let mob_entity = mob.get_mob_entity();
@@ -281,7 +340,7 @@ impl Goal for TemptGoal {
         if mob_pos.squared_distance_to_vec(&player_pos) < self.stop_distance * self.stop_distance {
             self.stop_navigation(mob);
         } else {
-            self.navigate_towards(mob, player);
+            self.navigate_towards(mob, &player);
         }
     }
 

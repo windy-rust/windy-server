@@ -1,7 +1,9 @@
+use windy_server_data::block_properties::TestBlockLikeProperties;
 use windy_server_data::{Block, BlockStateId};
 use windy_server_nbt::compound::NbtCompound;
 use windy_server_util::math::position::BlockPos;
 use windy_server_world::tick::TickPriority;
+use windy_server_world::world::BlockFlags;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tracing::info;
@@ -40,16 +42,24 @@ impl TestBlockMode {
         }
     }
 
+    #[must_use]
+    pub const fn to_block_property(self) -> windy_server_data::block_properties::TestBlockMode {
+        match self {
+            Self::Start => windy_server_data::block_properties::TestBlockMode::Start,
+            Self::Log => windy_server_data::block_properties::TestBlockMode::Log,
+            Self::Fail => windy_server_data::block_properties::TestBlockMode::Fail,
+            Self::Accept => windy_server_data::block_properties::TestBlockMode::Accept,
+        }
+    }
+
     /// Vanilla stores the test-block mode in the block state and mirrors it in the
     /// block entity. Treat the block state as authoritative so redstone behavior
     /// cannot diverge from the mode used to discover START/ACCEPT/FAIL/LOG blocks.
     #[must_use]
     pub fn from_block_state(state_id: BlockStateId) -> Option<Self> {
         Block::TEST_BLOCK
-            .properties(state_id)?
-            .to_props()
-            .into_iter()
-            .find_map(|p| match p {
+            .get_property(state_id, windy_server_data::PropertyKey::Mode)
+            .and_then(|p| match p {
                 windy_server_data::Property::TestBlockMode(mode) => Some(match mode {
                     windy_server_data::block_properties::TestBlockMode::Start => Self::Start,
                     windy_server_data::block_properties::TestBlockMode::Log => Self::Log,
@@ -178,6 +188,35 @@ impl TestBlockBlockEntity {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    pub fn set_mode(&self, world: &Arc<World>, mode: TestBlockMode) {
+        *self
+            .mode
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            mode.serialized_name().to_string();
+
+        if world.get_block(&self.position) == &Block::TEST_BLOCK {
+            let state_id = world.get_block_state_id(&self.position);
+            let mut props = TestBlockLikeProperties::from_state_id(state_id);
+            props.mode = mode.to_block_property();
+            let new_state_id = props.to_state_id(&Block::TEST_BLOCK);
+            if new_state_id != state_id {
+                world.set_block_state(&self.position, new_state_id, BlockFlags::NOTIFY_LISTENERS);
+            }
+        }
+    }
+
+    pub fn set_message(&self, message: String) {
+        *self
+            .message
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = message;
+    }
+
+    pub fn mark_dirty(&self) {
+        self.dirty.store(true, Ordering::Release);
     }
 
     #[must_use]
