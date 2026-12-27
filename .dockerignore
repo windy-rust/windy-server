@@ -1,0 +1,12 @@
+.git
+target
+data
+world
+logs
+plugins
+config
+*.der
+.env*
+windy-server.toml
+.windy-server-id
+assets/datapack

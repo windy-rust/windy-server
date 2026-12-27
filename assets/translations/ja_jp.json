@@ -1,0 +1,12 @@
+{
+    "commands.windy-server.version": "windy-server %s\n",
+    "commands.windy-server.description": "すべての人が高速かつ効率的な Minecraft サーバーをホストできるようにします\n",
+    "commands.windy-server.minecraft_version": "(Minecraft %s, Protocol %s)\n",
+    "commands.windy-server.github": "[GitHub リポジトリ]",
+    "commands.windy-server.website": "[ウェブサイト]",
+    "commands.windy-server.version.hover": "クリックしてバージョンをコピー",
+    "commands.windy-server.description.hover": "クリックして説明をコピー",
+    "commands.windy-server.minecraft_version.hover": "クリックして Minecraft バージョンをコピー",
+    "commands.windy-server.github.hover": "クリックしてリポジトリを開く",
+    "commands.windy-server.website.hover": "クリックしてウェブサイトを開く"
+}
