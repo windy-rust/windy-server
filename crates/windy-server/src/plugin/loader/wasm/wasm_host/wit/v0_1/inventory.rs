@@ -15,9 +15,9 @@ use crate::plugin::loader::wasm::wasm_host::{
     },
 };
 use windy_server_inventory::player::player_inventory::PlayerInventory;
+use windy_server_inventory::{Clearable, Inventory};
 use windy_server_protocol::codec::item_stack_seralizer::ItemStackSerializer;
 use windy_server_protocol::java::client::play::CSetContainerSlot;
-use windy_server_world::inventory::{Clearable, Inventory};
 
 const fn from_wasm_hand(hand: WitHand) -> windy_server_util::Hand {
     match hand {

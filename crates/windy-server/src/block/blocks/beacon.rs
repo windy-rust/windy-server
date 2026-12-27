@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use windy_server_data::translation;
+use windy_server_inventory::Inventory;
 use windy_server_inventory::beacon_screen_handler::create_beacon_handler;
 use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
@@ -9,7 +10,6 @@ use windy_server_inventory::screen_handler::{
 };
 use windy_server_macros::windy_server_block;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::Inventory;
 
 use crate::block::registry::BlockActionResult;
 use crate::block::{BlockBehaviour, GetScreenHandlerFactoryArgs, NormalUseArgs};

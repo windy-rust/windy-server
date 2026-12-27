@@ -6,6 +6,7 @@ use windy_server_data::{
     Block, BlockDirection, BlockStateId, HorizontalFacingExt,
     block_properties::{AttachFace, GrindstoneLikeProperties},
 };
+use windy_server_inventory::SimpleInventory;
 use windy_server_inventory::grindstone_screen_handler::GrindstoneScreenHandler;
 use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
@@ -14,7 +15,6 @@ use windy_server_inventory::screen_handler::{
 use windy_server_macros::windy_server_block;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::SimpleInventory;
 use windy_server_world::world::BlockAccessor;
 
 use crate::block::registry::BlockActionResult;

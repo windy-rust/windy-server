@@ -9,6 +9,7 @@ use crate::server::Server;
 
 use windy_server_data::damage::DamageType;
 use windy_server_data::item_stack::ItemStack;
+use windy_server_protocol::java::client::play::Metadata;
 
 use windy_server_util::math::vector3::Vector3;
 
@@ -35,12 +36,13 @@ impl BoatEntity {
         self.left_paddle_moving.store(left, Ordering::Relaxed);
         self.right_paddle_moving.store(right, Ordering::Relaxed);
 
-        self.vehicle
-            .entity
-            .set_synced_data(windy_server_data::tracked_data::boat::ID_PADDLE_LEFT, left);
-        self.vehicle
-            .entity
-            .set_synced_data(windy_server_data::tracked_data::boat::ID_PADDLE_RIGHT, right);
+        self.vehicle.entity.send_meta_data(
+            &[
+                Metadata::new(windy_server_data::tracked_data::boat::ID_PADDLE_LEFT, left),
+                Metadata::new(windy_server_data::tracked_data::boat::ID_PADDLE_RIGHT, right),
+            ],
+            None,
+        );
     }
 
     fn send_wobble_metadata(&self) {

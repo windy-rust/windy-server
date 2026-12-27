@@ -147,7 +147,7 @@ impl HopperMinecart {
 #[cfg(test)]
 mod tests {
     use super::HopperMinecart;
-    use windy_server_world::inventory::Inventory;
+    use windy_server_inventory::Inventory;
 
     #[test]
     fn hopper_minecart_inventory_has_five_slots() {

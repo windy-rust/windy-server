@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use windy_server_data::{Block, BlockDirection, BlockId};
+use windy_server_data::{Block, BlockDirection, BlockId, world::WorldEvent};
 use windy_server_util::math::{position::BlockPos, vector3::Vector3};
 use windy_server_world::world::BlockFlags;
 
@@ -97,5 +97,7 @@ impl EndPortal {
                 );
             }
         }
+
+        world.sync_global_world_event(WorldEvent::SoundEndPortalSpawn, pos, 0);
     }
 }

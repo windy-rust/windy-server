@@ -22,16 +22,18 @@ doctest = false
 arc-swap.workspace = true
 rayon.workspace = true
 windy-server-util.workspace = true
+windy-server-auth.workspace = true
 windy-server-nbt.workspace = true
 windy-server-config.workspace = true
+windy-server-command.workspace = true
 windy-server-inventory.workspace = true
 windy-server-world.workspace = true
 windy-server-data = { workspace = true, features = ["default"] }
 windy-server-protocol = { workspace = true, features = ["default"] }
 windy-server-macros.workspace = true
-windy-server-codecs.workspace = true
 windy-server-plugin-runtime.workspace = true
 windy-server-gametest = { path = "../windy-server-gametest" }
+windy-server-host-bindings.workspace = true
 
 dashmap.workspace = true
 crossbeam.workspace = true
@@ -127,6 +129,8 @@ bitflags = { workspace = true }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 indexmap.workspace = true
+xxhash-rust.workspace = true
+
 
 [dev-dependencies]
 tempfile.workspace = true

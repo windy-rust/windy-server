@@ -1,4 +1,4 @@
-/// The main entry point for a Pumpkin plugin.
+/// The main entry point for a windy-server plugin.
 /// This world defines the exports that the plugin must provide to the host
 /// and the imports that the host provides to the plugin.
 package pumpkin:plugin@0.1.0;

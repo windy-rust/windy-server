@@ -22,12 +22,12 @@ use super::player_inventory::PlayerInventory;
 use crate::crafting::crafting_inventory::CraftingInventory;
 use crate::crafting::crafting_screen_handler::CraftingScreenHandler;
 use crate::crafting::recipes::{RecipeFinderScreenHandler, RecipeInputInventory};
+use crate::inventory::Inventory;
 use crate::screen_handler::{InventoryPlayer, ScreenHandler, ScreenHandlerBehaviour};
 use crate::slot::{ArmorSlot, NormalSlot, Slot};
 use windy_server_data::data_component_impl::{EquipmentSlot, EquipmentType, EquippableImpl};
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::screen::WindowType;
-use windy_server_world::inventory::Inventory;
 use std::any::Any;
 use std::sync::Arc;
 

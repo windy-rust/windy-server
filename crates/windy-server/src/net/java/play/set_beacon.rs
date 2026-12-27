@@ -1,9 +1,9 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 use crate::block::entities::beacon::BeaconBlockEntity;
+use windy_server_inventory::Inventory;
 use windy_server_inventory::beacon_screen_handler::BeaconScreenHandler;
 use windy_server_protocol::java::server::play::SSetBeacon;
-use windy_server_world::inventory::Inventory;
 
 impl JavaClient {
     pub fn handle_set_beacon(&self, player: &Arc<Player>, packet: &SSetBeacon) {

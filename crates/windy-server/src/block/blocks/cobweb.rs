@@ -4,7 +4,7 @@ use windy_server_data::effect::StatusEffect;
 use windy_server_macros::windy_server_block;
 use windy_server_util::math::vector3::Vector3;
 
-#[windy_server_block("minecraft:cobweb")]
+#[windy_server_block(Block::COBWEB)]
 pub struct CobwebBlock;
 
 impl BlockBehaviour for CobwebBlock {

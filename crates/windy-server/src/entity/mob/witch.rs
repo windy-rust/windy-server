@@ -9,6 +9,7 @@ use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::potion::Potion;
 use windy_server_data::sound::{Sound, SoundCategory};
+use windy_server_data::tag::{self, Taggable};
 use windy_server_data::tracked_data;
 
 use crate::entity::{
@@ -105,7 +106,12 @@ impl WitchEntity {
             );
             goal_selector.add_goal(6, Box::new(RandomLookAroundGoal::default()));
 
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true)));
+            target_selector.add_goal(
+                1,
+                Box::new(RevengeGoal::new(true).ignoring(|entity_type| {
+                    entity_type.has_tag(&tag::EntityType::MINECRAFT_RAIDERS)
+                })),
+            );
             target_selector.add_goal(
                 2,
                 ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::PLAYER, true),

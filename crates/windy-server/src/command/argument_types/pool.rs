@@ -1,15 +1,16 @@
-use crate::command::argument_types::FromStringReader;
-use crate::command::argument_types::argument_type::{ArgumentType, JavaClientArgumentType};
-use crate::command::context::command_context::CommandContext;
-use crate::command::errors::command_syntax_error::CommandSyntaxError;
-use crate::command::string_reader::StringReader;
-use crate::command::suggestion::suggestions::{Suggestions, SuggestionsBuilder};
+use windy_server_command::argument_types::FromStringReader;
+use windy_server_command::argument_types::argument_type::{ArgumentType, JavaClientArgumentType};
+use windy_server_command::context::command_context::CommandContext;
+use windy_server_command::errors::command_syntax_error::CommandSyntaxError;
+use windy_server_command::source::CommandSource;
+use windy_server_command::string_reader::StringReader;
+use windy_server_command::suggestion::suggestions::{Suggestions, SuggestionsBuilder};
 use windy_server_protocol::java::client::play::SuggestionProviders;
 use windy_server_util::identifier::Identifier;
 
 pub struct PoolNameArgumentType;
 
-impl ArgumentType for PoolNameArgumentType {
+impl<S: CommandSource> ArgumentType<S> for PoolNameArgumentType {
     type Item = Identifier;
 
     fn parse(&self, reader: &mut StringReader) -> Result<Self::Item, CommandSyntaxError> {
@@ -18,7 +19,7 @@ impl ArgumentType for PoolNameArgumentType {
 
     fn list_suggestions(
         &self,
-        _context: &CommandContext,
+        _context: &CommandContext<S>,
         builder: SuggestionsBuilder,
     ) -> Suggestions {
         let names = windy_server_world::generation::structure::template::all_pool_names();

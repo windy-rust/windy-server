@@ -9,6 +9,7 @@ use crate::block::{
 use crate::world::World;
 use windy_server_data::block_properties::LadderLikeProperties;
 use windy_server_data::{BlockState, BlockStateId, translation};
+use windy_server_inventory::ViewerCountTracker;
 use windy_server_inventory::{
     generic_container_screen_handler::create_generic_9x3,
     player::ender_chest_inventory::EnderChestInventory,
@@ -18,7 +19,6 @@ use windy_server_inventory::{
 use windy_server_macros::windy_server_block;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::text::TextComponent;
-use windy_server_world::block::viewer::ViewerCountTracker;
 
 pub struct EnderChestScreenFactory {
     pub inventory: Arc<EnderChestInventory>,

@@ -27,6 +27,7 @@ use crate::screen_handler::{
 };
 use crate::slot::{NormalSlot, Slot};
 
+use crate::inventory::Inventory;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::recipes::{CraftingRecipeTypes, RECIPES_CRAFTING};
 use windy_server_data::screen::WindowType;
@@ -34,7 +35,6 @@ use windy_server_data::statistic::StatisticCategory;
 use windy_server_data::tag;
 use windy_server_data::tag::Taggable;
 use windy_server_protocol::codec::recipe::{DynamicRecipe, OwnedCraftingRecipe};
-use windy_server_world::inventory::Inventory;
 
 /// The result slot in a crafting screen.
 pub struct ResultSlot {

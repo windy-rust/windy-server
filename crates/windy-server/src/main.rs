@@ -120,7 +120,13 @@ async fn main() {
         }
     });
 
-    let windy_server = WindyServer::new(config.basic, config.advanced, vanilla_data).await;
+    let windy_server = WindyServer::new(
+        config.basic,
+        config.advanced,
+        config.telemetry,
+        vanilla_data,
+    )
+    .await;
     let plugin_wait_time = windy_server.init_plugins().await;
 
     let time_elapsed = time.elapsed().saturating_sub(plugin_wait_time);

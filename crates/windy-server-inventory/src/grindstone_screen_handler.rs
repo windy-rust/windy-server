@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use crate::inventory::Inventory;
 use windy_server_data::data_component::DataComponent;
 use windy_server_data::data_component_impl::{EnchantmentsImpl, MaxDamageImpl, StoredEnchantmentsImpl};
 use windy_server_data::enchantment::Enchantment;
@@ -12,7 +13,6 @@ use windy_server_data::screen::WindowType;
 use windy_server_data::tag::Enchantment as EnchantmentTag;
 use windy_server_data::tag::Taggable;
 use windy_server_protocol::java::server::play::SlotActionType;
-use windy_server_world::inventory::Inventory;
 
 use crate::{
     anvil::anvil_screen_handler::calculate_increased_repair_cost,

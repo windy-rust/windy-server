@@ -8,6 +8,9 @@ use crate::screen_handler::{
 };
 use crate::slot::Slot;
 
+use crate::inventory::Inventory;
+use crate::inventory::SimpleInventory;
+use crate::window_property::PropertyDelegate;
 use windy_server_data::data_component_impl::{BannerPatternLayer, BannerPatternsImpl};
 use windy_server_data::dye_color::DyeColor;
 use windy_server_data::item::Item;
@@ -16,9 +19,6 @@ use windy_server_data::screen::WindowType;
 use windy_server_data::statistic::StatisticCategory;
 use windy_server_data::tag::{BannerPattern, RegistryKey, get_tag_values};
 use windy_server_protocol::java::server::play::SlotActionType;
-use windy_server_world::block::entities::PropertyDelegate;
-use windy_server_world::inventory::Inventory;
-use windy_server_world::inventory::SimpleInventory;
 
 pub const NO_ITEM_REQUIRED_PATTERNS: &[&str] = BannerPattern::MINECRAFT_NO_ITEM_REQUIRED.0;
 

@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::block::entities::BlockEntity;
 use crate::block::entities::command_block::CommandBlockEntity;
-use crate::command::context::command_source::CommandSource;
+pub use crate::command::context::command_source::CommandSource;
 use crate::entity::EntityBase;
 use crate::entity::player::Player;
 use crate::server::Server;
@@ -23,18 +23,69 @@ use windy_server_util::permission::{PermissionDefault, PermissionLvl};
 use windy_server_util::text::TextComponent;
 use windy_server_util::translation::Locale;
 
+pub use windy_server_command::*;
+
 pub mod argument_builder;
 pub mod argument_types;
 pub mod client_suggestions;
 pub mod commands;
 pub mod context;
-pub mod dispatcher;
-pub mod errors;
 pub mod node;
-pub mod parser;
-pub mod snbt;
-pub mod string_reader;
-pub mod suggestion;
+
+pub mod dispatcher {
+    pub use windy_server_command::dispatcher::*;
+    pub type CommandDispatcher =
+        windy_server_command::dispatcher::CommandDispatcher<crate::command::CommandSource>;
+}
+pub mod errors {
+    pub use windy_server_command::errors::*;
+}
+pub mod parser {
+    pub use windy_server_command::parser::*;
+}
+pub mod snbt {
+    pub use windy_server_command::snbt::*;
+}
+pub mod string_reader {
+    pub use windy_server_command::string_reader::*;
+}
+pub mod suggestion {
+    pub use windy_server_command::suggestion::*;
+
+    pub mod provider {
+        use crate::command::context::command_context::CommandContext;
+        use crate::command::context::command_source::CommandSource;
+        use windy_server_command::suggestion::suggestions::{Suggestions, SuggestionsBuilder};
+
+        pub type SuggestionProviderResult = Suggestions;
+
+        pub trait SuggestionProvider: Send + Sync {
+            fn suggest(
+                &self,
+                context: &CommandContext,
+                builder: SuggestionsBuilder,
+            ) -> SuggestionProviderResult;
+        }
+
+        pub struct SuggestionProviderAdapter<T>(pub T);
+
+        impl<T: SuggestionProvider>
+            windy_server_command::suggestion::provider::SuggestionProvider<CommandSource>
+            for SuggestionProviderAdapter<T>
+        {
+            fn suggest(
+                &self,
+                context: &windy_server_command::context::command_context::CommandContext<
+                    '_,
+                    CommandSource,
+                >,
+                builder: SuggestionsBuilder,
+            ) -> SuggestionProviderResult {
+                self.0.suggest(context, builder)
+            }
+        }
+    }
+}
 
 /// Whether console and RCON command output is broadcast to online operators.
 ///
@@ -397,5 +448,6 @@ const fn command_block_y_rot(facing: Facing) -> f32 {
     }
 }
 
+pub use context::command_context::CommandContext;
 pub use node::dispatcher::CommandDispatcher;
 pub use node::{Command, CommandExecutor, CommandExecutorResult};

@@ -6,14 +6,14 @@ use crate::player::player_inventory::PlayerInventory;
 use crate::screen_handler::{InventoryPlayer, ScreenHandler, ScreenHandlerBehaviour};
 use crate::slot::Slot;
 
+use crate::inventory::Inventory;
+use crate::inventory::SimpleInventory;
 use windy_server_data::data_component_impl::{MapIdImpl, MapPostProcessingImpl};
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::screen::WindowType;
 use windy_server_data::statistic::StatisticCategory;
 use windy_server_protocol::java::server::play::SlotActionType;
-use windy_server_world::inventory::Inventory;
-use windy_server_world::inventory::SimpleInventory;
 
 #[must_use]
 pub fn is_map_item(stack: &ItemStack) -> bool {

@@ -11,7 +11,7 @@ use crate::{
 use core::str;
 use windy_server_data::registry::Registry;
 use windy_server_protocol::{
-    ConnectionState, KnownPack,
+    ConnectionState,
     java::{
         client::config::{CFeatureFlags, CFinishConfig, CKnownPacks, CRegistryData, CUpdateTags},
         server::config::{
@@ -20,7 +20,7 @@ use windy_server_protocol::{
         },
     },
 };
-use windy_server_util::{Hand, text::TextComponent};
+use windy_server_util::{Hand, text::TextComponent, version::JavaMinecraftVersion};
 use tracing::{debug, trace, warn};
 
 const BRAND_CHANNEL_PREFIX: &str = "minecraft:brand";

@@ -1,17 +1,20 @@
 use windy_server_data::packet::clientbound::config::UPDATE_ENABLED_FEATURES;
 use windy_server_macros::java_packet;
-use windy_server_util::{resource_location::ResourceLocation, version::JavaMinecraftVersion};
+use windy_server_util::version::JavaMinecraftVersion;
 
 use crate::{ClientPacket, ser::NetworkWriteExt};
 
 #[java_packet(UPDATE_ENABLED_FEATURES)]
 pub struct CFeatureFlags<'a> {
-    pub features: &'a [ResourceLocation],
+    pub features: &'a [&'a str],
 }
+
+pub type CUpdateEnabledFeatures<'a> = CFeatureFlags<'a>;
+pub type ClientboundUpdateEnabledFeaturesPacket<'a> = CFeatureFlags<'a>;
 
 impl<'a> CFeatureFlags<'a> {
     #[must_use]
-    pub const fn new(features: &'a [ResourceLocation]) -> Self {
+    pub const fn new(features: &'a [&'a str]) -> Self {
         Self { features }
     }
 }

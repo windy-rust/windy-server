@@ -3,13 +3,13 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 
+use crate::inventory::Inventory;
 use windy_server_data::Enchantment;
 use windy_server_data::data_component::DataComponent;
 use windy_server_data::data_component_impl::{EnchantmentsImpl, StoredEnchantmentsImpl};
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::screen::WindowType;
-use windy_server_world::inventory::Inventory;
 
 use crate::{
     player::player_inventory::PlayerInventory,
@@ -559,11 +559,11 @@ impl ScreenHandler for AnvilScreenHandler {
 mod tests {
     use super::*;
     use crate::entity_equipment::EntityEquipment;
+    use crate::inventory::SimpleInventory;
     use windy_server_protocol::java::client::play::{
         CSetContainerContent, CSetContainerProperty, CSetContainerSlot, CSetCursorItem,
         CSetPlayerInventory, CSetSelectedSlot,
     };
-    use windy_server_world::inventory::SimpleInventory;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicI32;
 
@@ -658,6 +658,8 @@ mod tests {
             _amount: i32,
         ) {
         }
+
+        fn play_block_sound(&self, _sound: windy_server_data::sound::Sound, _pitch: f32) {}
     }
 
     #[test]

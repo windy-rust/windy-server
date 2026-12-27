@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
-use windy_server_data::entity::{EntityStatus, EntityType};
+use windy_server_data::entity::{EntityStatus, EntityType, MobCategory};
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::sound::{Sound, SoundCategory};
@@ -70,13 +70,15 @@ impl IronGolemEntity {
             goal_selector.add_goal(8, Box::new(RandomLookAroundGoal::default()));
 
             target_selector.add_goal(2, Box::new(RevengeGoal::new(true)));
+            // Players are omitted (vanilla gates that on the unimplemented NeutralMob anger
+            // system). Mirrors NearestAttackableTargetGoal<Mob>: any monster but creepers.
             target_selector.add_goal(
                 3,
-                ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::PLAYER, false),
-            );
-            target_selector.add_goal(
-                3,
-                ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::ZOMBIE, true),
+                ActiveTargetGoal::predicated(&mob_arc.mob_entity, 5, false, |living, _world| {
+                    let entity_type = living.entity.entity_type;
+                    entity_type.category == &MobCategory::MONSTER
+                        && entity_type != &EntityType::CREEPER
+                }),
             );
         };
 

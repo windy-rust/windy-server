@@ -6,7 +6,7 @@ use crate::block::{
     BlockBehaviour, BlockIsReplacing, CanUpdateAtArgs, OnPlaceArgs, PathComputationType,
 };
 
-type SlabProperties = windy_server_data::block_properties::ResinBrickSlabLikeProperties;
+type SlabProperties = windy_server_data::block_properties::WhiteWoolSlabLikeProperties;
 
 #[windy_server_block_from_tag("minecraft:slabs")]
 pub struct SlabBlock;

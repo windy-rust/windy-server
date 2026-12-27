@@ -8,6 +8,7 @@ use crate::block::{
 use windy_server_data::block_properties::WallTorchLikeProperties;
 use windy_server_data::translation;
 use windy_server_data::{Block, BlockState, BlockStateId};
+use windy_server_inventory::SimpleInventory;
 use windy_server_inventory::anvil::AnvilScreenHandler;
 use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
@@ -15,7 +16,6 @@ use windy_server_inventory::screen_handler::{
 };
 use windy_server_macros::windy_server_block_from_tag;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::SimpleInventory;
 use std::sync::Arc;
 use std::sync::Mutex;
 

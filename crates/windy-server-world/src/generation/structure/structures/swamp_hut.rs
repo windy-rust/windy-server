@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use windy_server_data::{
     Block, BlockState,
-    block_properties::{HorizontalFacing, OakStairsLikeProperties, StairsShape},
+    block_properties::{HorizontalFacing, StairsShape, WhiteWoolStairsLikeProperties},
 };
 use windy_server_nbt::compound::NbtCompound;
 use windy_server_util::{
@@ -73,7 +73,7 @@ pub struct SwampHutPiece {
 
 impl SwampHutPiece {
     fn spruce_stairs(facing: HorizontalFacing, shape: StairsShape) -> &'static BlockState {
-        let mut props = OakStairsLikeProperties::default(&Block::SPRUCE_STAIRS);
+        let mut props = WhiteWoolStairsLikeProperties::default(&Block::SPRUCE_STAIRS);
         props.facing = facing;
         props.shape = shape;
         BlockState::from_id(props.to_state_id(&Block::SPRUCE_STAIRS))

@@ -18,6 +18,7 @@ use windy_server_data::block_properties::Facing;
 use windy_server_data::entity::EntityType;
 use windy_server_data::world::WorldEvent;
 use windy_server_data::{FacingExt, translation};
+use windy_server_inventory::Inventory;
 use windy_server_inventory::generic_container_screen_handler::create_generic_3x3;
 use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
@@ -26,7 +27,6 @@ use windy_server_inventory::screen_handler::{
 use windy_server_macros::windy_server_block;
 use windy_server_util::math::vector3::Vector3;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::Inventory;
 use windy_server_world::tick::TickPriority;
 use windy_server_world::world::BlockFlags;
 
@@ -220,14 +220,6 @@ impl BlockBehaviour for DropperBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        if let Some(block_entity) = args.world.get_block_entity(args.position)
-            && let Some(inventory) = block_entity.get_inventory()
-        {
-            Some(crate::block::calculate_comparator_output(
-                inventory.as_ref(),
-            ))
-        } else {
-            None
-        }
+        crate::block::container_comparator_output(&args)
     }
 }

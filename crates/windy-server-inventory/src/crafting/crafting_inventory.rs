@@ -12,8 +12,8 @@
 use std::any::Any;
 use std::sync::RwLock;
 
+use crate::inventory::{Clearable, Inventory};
 use windy_server_data::item_stack::ItemStack;
-use windy_server_world::inventory::{Clearable, Inventory};
 
 use super::recipes::RecipeInputInventory;
 

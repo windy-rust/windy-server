@@ -17,6 +17,7 @@ use windy_server_data::sound::{Sound, SoundCategory};
 use windy_server_data::tag::Taggable;
 use windy_server_data::world::WorldEvent;
 use windy_server_data::{Block, BlockDirection, BlockState, BlockStateId, tag, translation};
+use windy_server_inventory::Inventory;
 use windy_server_inventory::lectern_screen_handler::{LecternController, LecternScreenHandler};
 use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
@@ -26,7 +27,6 @@ use windy_server_macros::windy_server_block;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::math::vector3::Vector3;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::Inventory;
 use windy_server_world::tick::TickPriority;
 use windy_server_world::world::BlockFlags;
 use std::sync::Mutex;

@@ -11,7 +11,7 @@ use windy_server_world::world::BlockFlags;
 use crate::block::{BlockBehaviour, OnNeighborUpdateArgs, OnPlaceArgs, PathComputationType};
 use crate::world::World;
 
-type StairsProperties = windy_server_data::block_properties::OakStairsLikeProperties;
+type StairsProperties = windy_server_data::block_properties::WhiteWoolStairsLikeProperties;
 
 #[windy_server_block_from_tag("minecraft:stairs")]
 pub struct StairBlock;

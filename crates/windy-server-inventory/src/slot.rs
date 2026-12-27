@@ -25,10 +25,10 @@ use std::sync::{
 
 use crate::screen_handler::InventoryPlayer;
 
+use crate::inventory::Inventory;
 use windy_server_data::data_component_impl::EquipmentSlot;
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
-use windy_server_world::inventory::Inventory;
 
 /// A slot in an inventory.
 ///

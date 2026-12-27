@@ -13,11 +13,11 @@
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock};
 
-use windy_server_data::item_stack::ItemStack;
-use windy_server_world::{
-    block::viewer::ViewerCountTracker,
+use crate::{
     inventory::{Clearable, Inventory},
+    viewer::ViewerCountTracker,
 };
+use windy_server_data::item_stack::ItemStack;
 
 /// A player's ender chest inventory.
 ///

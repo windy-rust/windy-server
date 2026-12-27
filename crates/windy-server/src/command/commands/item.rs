@@ -1,5 +1,6 @@
 use windy_server_data::data_component_impl::EquipmentSlot;
 use windy_server_data::translation;
+use windy_server_inventory::Inventory;
 use windy_server_inventory::screen_handler::InventoryPlayer;
 use windy_server_protocol::codec::item_stack_seralizer::ItemStackSerializer;
 use windy_server_protocol::java::client::play::CSetContainerSlot;
@@ -7,7 +8,6 @@ use windy_server_util::PermissionLvl;
 use windy_server_util::permission::{Permission, PermissionDefault, PermissionRegistry};
 use windy_server_util::text::TextComponent;
 use windy_server_util::text::hover::HoverEvent;
-use windy_server_world::inventory::Inventory;
 
 use crate::command::argument_builder::{
     ArgumentBuilder, RequiredArgumentBuilder, argument, command, literal,

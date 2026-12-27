@@ -13,13 +13,11 @@ windy-server-data = { workspace = true, features = [
     "data_component",
     "recipes",
     "tag",
-    "fuels",
     "enchantment",
     "potion",
     "statistic",
 ] }
 
-windy-server-world.workspace = true
 windy-server-util.workspace = true
 windy-server-nbt.workspace = true
 

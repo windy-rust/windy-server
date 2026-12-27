@@ -12,6 +12,7 @@ use crate::entity::EntityBase;
 use windy_server_data::BlockStateId;
 use windy_server_data::block_properties::BarrelLikeProperties;
 use windy_server_data::translation;
+use windy_server_inventory::Inventory;
 use windy_server_inventory::generic_container_screen_handler::create_generic_9x3;
 use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
@@ -19,7 +20,6 @@ use windy_server_inventory::screen_handler::{
 };
 use windy_server_macros::windy_server_block;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::Inventory;
 
 struct BarrelScreenFactory(Arc<dyn Inventory>);
 
@@ -89,14 +89,6 @@ impl BlockBehaviour for BarrelBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        if let Some(block_entity) = args.world.get_block_entity(args.position)
-            && let Some(inventory) = block_entity.get_inventory()
-        {
-            Some(crate::block::calculate_comparator_output(
-                inventory.as_ref(),
-            ))
-        } else {
-            None
-        }
+        crate::block::container_comparator_output(&args)
     }
 }

@@ -12,7 +12,7 @@ use windy_server_util::math::position::BlockPos;
 
 use crate::block::entities::BlockEntity;
 use crate::world::World;
-use windy_server_world::inventory::{Clearable, Inventory};
+use windy_server_inventory::{Clearable, Inventory};
 
 pub struct BeaconBlockEntity {
     pub position: BlockPos,

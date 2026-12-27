@@ -1,9 +1,9 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::inventory::Inventory;
 use windy_server_data::data_component_impl::EquipmentSlot;
 use windy_server_data::item_stack::ItemStack;
-use windy_server_world::inventory::Inventory;
 
 use crate::player::player_inventory::PlayerInventory;
 use crate::screen_handler::{InventoryPlayer, ScreenHandler, ScreenHandlerBehaviour};

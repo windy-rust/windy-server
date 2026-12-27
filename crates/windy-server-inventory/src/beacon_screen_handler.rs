@@ -1,7 +1,7 @@
 use std::{any::Any, sync::Arc};
 
+use crate::inventory::Inventory;
 use windy_server_data::{item_stack::ItemStack, screen::WindowType};
-use windy_server_world::inventory::Inventory;
 
 use crate::{
     player::player_inventory::PlayerInventory,

@@ -12,10 +12,10 @@ use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
     InventoryPlayer, ScreenHandlerFactory, SharedScreenHandler,
 };
+use windy_server_inventory::{Inventory, SimpleInventory};
 use windy_server_macros::windy_server_block;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::{Inventory, SimpleInventory};
 
 #[windy_server_block("minecraft:enchanting_table")]
 pub struct EnchantingTableBlock;

@@ -15,6 +15,7 @@ use crate::world::World;
 use crate::block::entities::hopper::HopperBlockEntity;
 use windy_server_data::block_properties::FacingHopper;
 use windy_server_data::{Block, BlockDirection, BlockState, BlockStateId, translation};
+use windy_server_inventory::Inventory;
 use windy_server_inventory::generic_container_screen_handler::create_hopper;
 use windy_server_inventory::player::player_inventory::PlayerInventory;
 use windy_server_inventory::screen_handler::{
@@ -23,7 +24,6 @@ use windy_server_inventory::screen_handler::{
 use windy_server_macros::windy_server_block;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::Inventory;
 use windy_server_world::world::BlockFlags;
 
 struct HopperBlockScreenFactory(Arc<dyn Inventory>);
@@ -107,6 +107,11 @@ impl BlockBehaviour for HopperBlock {
     }
 
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
+        // Same guard as `RedstoneGateBlock::on_neighbor_update` (abstract_redstone_gate.rs):
+        // the block at this position may have already changed since dispatch.
+        if args.world.get_block(args.position) != args.block {
+            return;
+        }
         check_powered_state(
             args.world,
             args.position,
@@ -116,15 +121,7 @@ impl BlockBehaviour for HopperBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
-        if let Some(block_entity) = args.world.get_block_entity(args.position)
-            && let Some(inventory) = block_entity.get_inventory()
-        {
-            Some(crate::block::calculate_comparator_output(
-                inventory.as_ref(),
-            ))
-        } else {
-            None
-        }
+        crate::block::container_comparator_output(&args)
     }
 
     fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {

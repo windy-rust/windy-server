@@ -1,7 +1,8 @@
+use windy_server_data::HorizontalFacingExt;
 use windy_server_data::block_properties::AcaciaShelfLikeProperties;
 use windy_server_data::{BlockState, BlockStateId};
+use windy_server_inventory::Inventory;
 use windy_server_macros::windy_server_block_from_tag;
-use windy_server_world::inventory::Inventory;
 
 use crate::block::entities::shelf::ShelfBlockEntity;
 use crate::block::{
@@ -30,6 +31,12 @@ impl BlockBehaviour for ShelfBlock {
     }
 
     fn get_comparator_output(&self, args: GetComparatorOutputArgs<'_>) -> Option<u8> {
+        // Vanilla reads a shelf only through its back face.
+        let props = AcaciaShelfLikeProperties::from_state_id(args.state.id);
+        if args.direction != props.facing.to_block_direction().opposite() {
+            return Some(0);
+        }
+
         if let Some(block_entity) = args.world.get_block_entity(args.position)
             && let Some(shelf) = block_entity.as_any().downcast_ref::<ShelfBlockEntity>()
         {

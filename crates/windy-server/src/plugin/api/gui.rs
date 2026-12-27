@@ -5,8 +5,8 @@ use std::sync::RwLock;
 use windy_server_data::{item_stack::ItemStack, screen::WindowType};
 use windy_server_inventory::screen_handler::{InventoryPlayer, ScreenHandler, ScreenHandlerBehaviour};
 use windy_server_inventory::slot::NormalSlot;
+use windy_server_inventory::{Clearable, Inventory};
 use windy_server_util::text::TextComponent;
-use windy_server_world::inventory::{Clearable, Inventory};
 
 pub struct PluginGui {
     pub window_type: WindowType,

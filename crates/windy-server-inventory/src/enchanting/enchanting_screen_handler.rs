@@ -1,15 +1,16 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::inventory::Inventory;
 use windy_server_data::Enchantment;
 use windy_server_data::data_component_impl::EnchantableImpl;
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::screen::WindowType;
+use windy_server_data::sound::Sound;
 use windy_server_data::statistic::{CustomStatistic, StatisticCategory};
 use windy_server_data::tag::{Enchantment as EnchantmentTag, Taggable};
 use windy_server_util::random::{RandomImpl, legacy_rand::LegacyRand};
-use windy_server_world::inventory::Inventory;
 
 use crate::{
     player::player_inventory::PlayerInventory,
@@ -385,6 +386,10 @@ impl ScreenHandler for EnchantingTableScreenHandler {
 
         self.update_enchantments(player);
         self.send_content_updates();
+
+        // Vanilla plays the table use sound at a random pitch in [0.9, 1.0)
+        let pitch = rand::random::<f32>().mul_add(0.1, 0.9);
+        player.play_block_sound(Sound::BlockEnchantmentTableUse, pitch);
 
         player.increment_stat(
             StatisticCategory::Custom,

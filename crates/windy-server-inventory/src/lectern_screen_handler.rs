@@ -6,10 +6,10 @@ use crate::screen_handler::{
 };
 use crate::slot::NormalSlot;
 
+use crate::inventory::Inventory;
+use crate::window_property::PropertyDelegate;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::screen::WindowType;
-use windy_server_world::block::entities::PropertyDelegate;
-use windy_server_world::inventory::Inventory;
 
 /// Callbacks into the lectern block so page turns and book removal can drive
 /// block-state changes (redstone pulse, `has_book`) that live outside this crate.
