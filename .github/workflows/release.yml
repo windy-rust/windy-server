@@ -43,6 +43,8 @@ jobs:
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
       CARGO_NET_RETRY: "5"
       RUSTUP_TOOLCHAIN: stable
+      # Older game registries generate deeply nested Rust expressions.
+      RUST_MIN_STACK: '67108864'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
