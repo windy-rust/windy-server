@@ -9,7 +9,6 @@ use std::{
 };
 
 use bytes::{BufMut, Bytes, BytesMut};
-use windy_server_auth::p384::PublicKey;
 use tokio::sync::{Mutex, RwLock, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
@@ -17,6 +16,8 @@ use webrtc::{
     data_channel::{DataChannel, DataChannelEvent},
     peer_connection::PeerConnection,
 };
+use windy_server_auth::p384::PublicKey;
+use windy_server_protocol::MAX_PACKET_DATA_SIZE;
 
 use super::ice_router::Registration;
 
@@ -354,6 +355,12 @@ impl FragmentBuffer {
                     "out-of-order fragment: expected {expected}, got {remaining}"
                 ));
             }
+        }
+        // Nothing bigger is accepted once reassembled, so stop buffering here.
+        if self.data.len() + payload.len() > MAX_PACKET_DATA_SIZE {
+            self.next_remaining = None;
+            self.data.clear();
+            return Err("fragmented packet exceeds the maximum packet size".to_string());
         }
         self.data.extend_from_slice(payload);
         if remaining == 0 {

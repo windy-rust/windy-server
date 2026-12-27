@@ -2,6 +2,7 @@
 
 use super::light;
 use super::util::write_compound_nbt;
+use std::io::Write;
 use windy_server_data::block_properties::{TrialSpawnerLikeProperties, TrialSpawnerState};
 use windy_server_data::packet::clientbound::play::LEVEL_CHUNK_WITH_LIGHT;
 use windy_server_nbt::compound::NbtCompound;
@@ -15,7 +16,6 @@ use windy_server_world::chunk::ChunkData;
 use windy_server_world::chunk::palette::{
     BlockPalette, NetworkPalette, NetworkSerialization, SectionBiomePalette,
 };
-use std::io::Write;
 
 /// Sent by the server to provide the client with the full data for a chunk.
 ///
@@ -168,6 +168,18 @@ impl CChunkData<'_> {
                     });
                     continue;
                 }
+                if matches!(
+                    nbt.get_string("id"),
+                    Some("vault" | crate::block::entities::vault::VaultBlockEntity::ID)
+                ) {
+                    let mut tag = NbtCompound::new();
+                    tag.put_compound(
+                        "shared_data",
+                        nbt.get_compound("shared_data").cloned().unwrap_or_default(),
+                    );
+                    write_entry(&mut write, version, pos, id, &tag)?;
+                    continue;
+                }
                 // Command text and output are sent only when a game master opens the editor.
                 if matches!(
                     nbt.get_string("id"),
@@ -301,6 +313,33 @@ mod tests {
     }
 
     #[test]
+    fn vault_chunk_only_exposes_shared_data() -> Result<(), Box<dyn std::error::Error>> {
+        let chunk = ChunkData::empty(0, 0);
+        let mut saved = NbtCompound::new();
+        saved.put_string("id", "minecraft:vault".into());
+        saved.put_compound("config", NbtCompound::new());
+        saved.put_compound("server_data", NbtCompound::new());
+        let mut shared = NbtCompound::new();
+        shared.put_double("connected_particles_range", 7.0);
+        saved.put_compound("shared_data", shared);
+        chunk
+            .pending_block_entities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(BlockPos::new(1, 64, 1), saved);
+        let biomes = test_biomes(&chunk);
+        let packet = CChunkData::new(&chunk, &biomes, true);
+        let mut buf = Vec::new();
+        packet.write_block_entities(&mut buf, JavaMinecraftVersion::V_26_4_1)?;
+        let contains = |key: &[u8]| buf.windows(key.len()).any(|bytes| bytes == key);
+        assert!(contains(b"shared_data"));
+        assert!(contains(b"connected_particles_range"));
+        assert!(!contains(b"server_data"));
+        assert!(!contains(b"config"));
+        Ok(())
+    }
+
+    #[test]
     fn trial_spawner_chunk_only_exposes_display_data_and_active_timer()
     -> Result<(), Box<dyn std::error::Error>> {
         let chunk = ChunkData::empty(0, 0);
@@ -343,19 +382,25 @@ mod tests {
     #[test]
     fn populated_chunk_data_all_versions() {
         let chunk = ChunkData::empty(0, 0);
-        chunk
-            .section
-            .set_block_absolute_y(0, 64, 0, windy_server_data::Block::STONE.default_state.id);
-        chunk
-            .section
-            .set_block_absolute_y(1, 64, 1, windy_server_data::Block::DIRT.default_state.id);
+        chunk.section.set_block_absolute_y(
+            0,
+            64,
+            0,
+            windy_server_data::Block::STONE.default_state.id,
+        );
+        chunk.section.set_block_absolute_y(
+            1,
+            64,
+            1,
+            windy_server_data::Block::DIRT.default_state.id,
+        );
 
         let mut nbt = windy_server_nbt::compound::NbtCompound::new();
         nbt.put_string("id", "minecraft:chest".to_string());
         chunk.pending_block_entities.lock().unwrap().insert(
-            windy_server_util::math::position::BlockPos(windy_server_util::math::vector3::Vector3::new(
-                0, 64, 0,
-            )),
+            windy_server_util::math::position::BlockPos(
+                windy_server_util::math::vector3::Vector3::new(0, 64, 0),
+            ),
             nbt,
         );
 

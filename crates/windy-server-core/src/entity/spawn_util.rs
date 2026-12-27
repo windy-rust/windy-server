@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use rand::RngExt;
+use uuid::Uuid;
 use windy_server_data::{
     Block, BlockDirection, BlockState,
     entity::EntityType,
@@ -10,8 +12,6 @@ use windy_server_util::math::{
     position::BlockPos,
     vector3::Vector3,
 };
-use rand::RngExt;
-use uuid::Uuid;
 
 use crate::entity::{Entity, EntityBase, mob::Mob};
 use crate::world::World;
@@ -121,7 +121,7 @@ pub fn try_spawn_mob<T: Mob + 'static>(
         {
             continue;
         }
-        if !mob.check_spawn_obstruction(world.as_ref()) {
+        if !mob.check_spawn_rules(world.as_ref()) || !mob.check_spawn_obstruction(world.as_ref()) {
             continue;
         }
         return world

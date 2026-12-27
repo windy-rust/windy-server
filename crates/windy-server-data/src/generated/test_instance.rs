@@ -948,6 +948,12 @@ pub fn get_test_instance_json(path: &str) -> Option<&'static str> {
         "windy-server:tripwire_entity_collision" => Some(include_str!(
             "../../../../assets/tests/datapacks/windy-server-unit-test/data/windy-server/test_instance/tripwire_entity_collision.json"
         )),
+        "windy-server:vault_player_detection" => Some(include_str!(
+            "../../../../assets/tests/datapacks/windy-server-unit-test/data/windy-server/test_instance/vault_player_detection.json"
+        )),
+        "windy-server:vault_unlock_and_eject" => Some(include_str!(
+            "../../../../assets/tests/datapacks/windy-server-unit-test/data/windy-server/test_instance/vault_unlock_and_eject.json"
+        )),
         "windy-server:villager_stays_when_player_is_far" => Some(include_str!(
             "../../../../assets/tests/datapacks/windy-server-unit-test/data/windy-server/test_instance/villager_stays_when_player_is_far.json"
         )),
@@ -1347,6 +1353,8 @@ pub const fn all_test_instance_names() -> &'static [&'static str] {
         "windy-server:trapdoor_wooden_variants_redstone",
         "windy-server:trial_spawner_loads_slime_data",
         "windy-server:tripwire_entity_collision",
+        "windy-server:vault_player_detection",
+        "windy-server:vault_unlock_and_eject",
         "windy-server:villager_stays_when_player_is_far",
         "windy-server:vindicator_ignores_baby_villager",
         "windy-server:vindicator_ignores_dropped_items",

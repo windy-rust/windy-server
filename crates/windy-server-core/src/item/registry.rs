@@ -7,6 +7,8 @@ use crate::item::items::glowing_ink_sac::GlowingInkSacItem;
 use crate::item::items::honeycomb::HoneyCombItem;
 use crate::item::items::ink_sac::InkSacItem;
 use crate::server::Server;
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
 use windy_server_data::Block;
 use windy_server_data::BlockDirection;
 use windy_server_data::item::Item;
@@ -14,8 +16,6 @@ use windy_server_data::item_stack::ItemStack;
 use windy_server_util::Hand;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::math::vector3::Vector3;
-use rustc_hash::FxHashMap;
-use std::sync::Arc;
 
 use super::{ItemBehaviour, ItemMetadata};
 
@@ -23,10 +23,11 @@ pub(crate) const fn should_try_block_placement(result: &BlockActionResult) -> bo
     matches!(result, BlockActionResult::Pass)
 }
 
-// Shelves and decorated pots award their own interaction statistics. Only a successful item fallback counts as use.
+// These blocks award their own interaction statistics. Only a successful item fallback counts as use.
 pub(crate) fn should_defer_use_on_stat(target: &Block) -> bool {
     use windy_server_data::tag::{self, Taggable};
     target == &Block::DECORATED_POT
+        || target == &Block::VAULT
         || target == &Block::CHISELED_BOOKSHELF
         || target.has_tag(&tag::Block::MINECRAFT_WOODEN_SHELVES)
 }

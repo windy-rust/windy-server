@@ -9,9 +9,9 @@ async fn gateway_result_only_completes_the_original_use() -> Result<(), Box<dyn 
         entity::{EntityBase, ai::test_support, r#type::from_type},
         world::portal::PortalType,
     };
+    use std::sync::atomic::Ordering;
     use windy_server_data::{dimension::Dimension, entity::EntityType};
     use windy_server_world::chunk::ChunkData;
-    use std::sync::atomic::Ordering;
 
     let server = TestServer::new();
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -119,6 +119,7 @@ fn will_tick_this_tick_sees_only_ticks_not_run_yet() {
 }
 
 use crate::test_support::TestServer;
+use uuid::Uuid;
 use windy_server_data::{
     Block,
     block_properties::{ChestLikeProperties, ChestType, HorizontalFacing},
@@ -127,7 +128,6 @@ use windy_server_nbt::compound::NbtCompound;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::math::vector2::Vector2;
 use windy_server_world::chunk::io::Dirtiable;
-use uuid::Uuid;
 
 use super::{
     NaturalSpawnChunkCache, bedrock_block_breaking_rate, bedrock_chest_block_actor,
@@ -138,17 +138,17 @@ use crate::{
     plugin::{BoxFuture, EventRwHandler, server::packet::PacketSentEvent},
     server::Server,
 };
+use std::sync::{Arc, Mutex};
 use windy_server_data::{packet::clientbound::play::SOUND, sound::Sound};
 use windy_server_protocol::ser::NetworkReadExt;
-use std::sync::{Arc, Mutex};
 
 #[tokio::test]
 async fn interrupted_join_transfer_releases_both_worlds_during_a_save()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::entity::ai::test_support;
+    use std::{sync::atomic::Ordering, time::Duration};
     use windy_server_data::dimension::Dimension;
     use windy_server_world::chunk::ChunkData;
-    use std::{sync::atomic::Ordering, time::Duration};
 
     let server = TestServer::new();
     let source = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -433,7 +433,9 @@ async fn wind_burst_block_toggles_draw_from_the_world_random()
     let (player, mut peer) = test_support::java_sound_recipient(&server, &world, "WindSoundTest")?;
     player
         .get_entity()
-        .set_pos(windy_server_util::math::vector3::Vector3::new(8.5, 64.0, 8.5));
+        .set_pos(windy_server_util::math::vector3::Vector3::new(
+            8.5, 64.0, 8.5,
+        ));
     let pitches = Arc::new(TogglePitches::default());
     server
         .plugin_manager
@@ -567,9 +569,9 @@ async fn mounted_wither_ticks_in_peaceful_only_if_its_vehicle_goes_first()
     use crate::entity::{
         Entity, EntityBase, ai::test_support, boss::wither::WitherEntity, r#type::from_type,
     };
+    use std::{sync::Arc, sync::atomic::Ordering::Relaxed};
     use windy_server_data::{dimension::Dimension, entity::EntityType};
     use windy_server_util::{Difficulty, math::vector3::Vector3};
-    use std::{sync::Arc, sync::atomic::Ordering::Relaxed};
 
     let folder = tempfile::tempdir()?;
     let server = test_support::server(&folder).await?;
@@ -620,9 +622,9 @@ async fn mounted_wither_ticks_in_peaceful_only_if_its_vehicle_goes_first()
 async fn passenger_of_a_player_ticks_once_with_or_without_a_root_vehicle()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::entity::{EntityBase, ai::test_support, r#type::from_type};
+    use std::{sync::Arc, sync::atomic::Ordering::Relaxed};
     use windy_server_data::{dimension::Dimension, entity::EntityType};
     use windy_server_util::math::vector3::Vector3;
-    use std::{sync::Arc, sync::atomic::Ordering::Relaxed};
 
     let folder = tempfile::tempdir()?;
     let server = test_support::server(&folder).await?;
@@ -682,10 +684,10 @@ async fn free_creaking_damage_listener_changes_the_island_plan()
             entity::entity_damage::EntityDamageEvent,
         },
     };
+    use std::sync::Arc;
     use windy_server_config::world::EntityIslandsConfig;
     use windy_server_data::entity::EntityType;
     use windy_server_util::math::vector3::Vector3;
-    use std::sync::Arc;
 
     struct Listener;
     impl EventRwHandler<BlockPhysicsEvent> for Listener {
@@ -759,10 +761,10 @@ async fn idle_linked_creaking_connects_attackers_to_remote_heart_readers()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::entity::{Entity, EntityBase, mob::creaking::CreakingEntity};
     use crate::plugin::PluginManager;
+    use std::sync::Arc;
     use windy_server_config::world::EntityIslandsConfig;
     use windy_server_data::entity::EntityType;
     use windy_server_util::math::vector3::Vector3;
-    use std::sync::Arc;
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -990,7 +992,9 @@ async fn delayed_removal_does_not_retire_a_new_heart() -> Result<(), Box<dyn std
 async fn generated_wet_veins_keep_order_across_a_missing_neighbor()
 -> Result<(), Box<dyn std::error::Error>> {
     use windy_server_nbt::tag::NbtTag;
-    use windy_server_world::{chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules};
+    use windy_server_world::{
+        chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules,
+    };
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -1026,10 +1030,12 @@ async fn generated_wet_veins_keep_order_across_a_missing_neighbor()
 #[tokio::test]
 async fn generated_wet_vein_retries_an_owner_reserved_as_a_neighbor()
 -> Result<(), Box<dyn std::error::Error>> {
+    use rustc_hash::FxHashSet;
     use windy_server_data::block_properties::WaterLikeProperties;
     use windy_server_nbt::tag::NbtTag;
-    use windy_server_world::{chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules};
-    use rustc_hash::FxHashSet;
+    use windy_server_world::{
+        chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules,
+    };
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -1079,13 +1085,15 @@ async fn generated_wet_vein_retries_an_owner_reserved_as_a_neighbor()
 #[tokio::test]
 async fn generated_wet_vein_rechecks_discharged_water_after_reload()
 -> Result<(), Box<dyn std::error::Error>> {
+    use rustc_hash::FxHashSet;
     use windy_server_data::block_properties::{
         BubbleColumnLikeProperties, SculkSensorLikeProperties, SculkShriekerLikeProperties,
         WaterLikeProperties,
     };
     use windy_server_nbt::tag::NbtTag;
-    use windy_server_world::{chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules};
-    use rustc_hash::FxHashSet;
+    use windy_server_world::{
+        chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules,
+    };
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -1154,7 +1162,9 @@ async fn generated_wet_vein_resumes_after_neighbor_unload_without_ticking_twice(
 -> Result<(), Box<dyn std::error::Error>> {
     use windy_server_data::block_properties::GlowLichenLikeProperties;
     use windy_server_nbt::tag::NbtTag;
-    use windy_server_world::{chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules};
+    use windy_server_world::{
+        chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules,
+    };
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
     let pos = BlockPos::new(8, 64, 0);
@@ -1251,10 +1261,12 @@ async fn generated_wet_vein_resumes_after_neighbor_unload_without_ticking_twice(
 #[tokio::test]
 async fn generated_wet_vein_handles_partial_face_removal_and_discharge()
 -> Result<(), Box<dyn std::error::Error>> {
+    use rustc_hash::FxHashSet;
     use windy_server_data::block_properties::{GlowLichenLikeProperties, WaterLikeProperties};
     use windy_server_nbt::tag::NbtTag;
-    use windy_server_world::{chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules};
-    use rustc_hash::FxHashSet;
+    use windy_server_world::{
+        chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules,
+    };
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -1287,10 +1299,10 @@ async fn generated_wet_vein_handles_partial_face_removal_and_discharge()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn generated_wet_vein_defers_only_its_owner_unload() -> Result<(), Box<dyn std::error::Error>>
 {
+    use std::{sync::atomic::Ordering, time::Duration};
     use windy_server_data::block_properties::{GlowLichenLikeProperties, WaterLikeProperties};
     use windy_server_nbt::tag::NbtTag;
     use windy_server_world::generation::feature::features::sculk::vein::VeinRules;
-    use std::{sync::atomic::Ordering, time::Duration};
 
     let folder = tempfile::tempdir()?;
     let pos = BlockPos::new(3960, 160, 2472);
@@ -1384,7 +1396,9 @@ async fn generated_wet_vein_defers_only_its_owner_unload() -> Result<(), Box<dyn
 async fn generated_wet_vein_releases_neighbors_after_reservation_conflict()
 -> Result<(), Box<dyn std::error::Error>> {
     use windy_server_nbt::tag::NbtTag;
-    use windy_server_world::{chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules};
+    use windy_server_world::{
+        chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules,
+    };
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -1425,10 +1439,12 @@ async fn generated_wet_vein_releases_neighbors_after_reservation_conflict()
 #[tokio::test]
 async fn generated_wet_vein_ticks_before_shape_update_after_neighbor_load()
 -> Result<(), Box<dyn std::error::Error>> {
+    use rustc_hash::FxHashSet;
     use windy_server_data::block_properties::{GlowLichenLikeProperties, WaterLikeProperties};
     use windy_server_nbt::tag::NbtTag;
-    use windy_server_world::{chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules};
-    use rustc_hash::FxHashSet;
+    use windy_server_world::{
+        chunk::ChunkData, generation::feature::features::sculk::vein::VeinRules,
+    };
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -1771,9 +1787,11 @@ async fn pistons_finish_in_the_block_ticking_ring() -> Result<(), Box<dyn std::e
     assert!(world.block_entities_to_tick(&active).is_empty());
     wait_for_entities(&world, head.chunk_position()).await?;
     assert!(world.block_entities_to_tick(&active).is_empty());
-    world
-        .level
-        .get_tick_data(&mut windy_server_world::level::TickData::default(), &active, 0);
+    world.level.get_tick_data(
+        &mut windy_server_world::level::TickData::default(),
+        &active,
+        0,
+    );
     for _ in 0..3 {
         let ticking = world.block_entities_to_tick(&active);
         world.moving_blocks.tick(&world, ticking.iter().collect());
@@ -1826,9 +1844,11 @@ async fn saved_moving_blocks_resume_in_the_block_ticking_ring()
     assert!(world.block_entities_to_tick(&active).is_empty());
     wait_for_entities(&world, pos.chunk_position()).await?;
     assert!(world.block_entities_to_tick(&active).is_empty());
-    world
-        .level
-        .get_tick_data(&mut windy_server_world::level::TickData::default(), &active, 0);
+    world.level.get_tick_data(
+        &mut windy_server_world::level::TickData::default(),
+        &active,
+        0,
+    );
     let ticking = world.block_entities_to_tick(&active);
     assert_eq!(ticking.len(), 1);
     assert_eq!(ticking[0].get_position(), pos);
@@ -1916,7 +1936,9 @@ async fn scheduled_ticks_load_entities_outside_player_view()
     wait_for_entities(&world, chunk).await?;
     world.tick_chunks();
     let state = world.get_block_state_id(&pos);
-    assert!(windy_server_data::block_properties::ObserverLikeProperties::from_state_id(state).powered);
+    assert!(
+        windy_server_data::block_properties::ObserverLikeProperties::from_state_id(state).powered
+    );
     *world.active_chunks.write().map_err(|_| "active chunks")? =
         Arc::new(std::iter::once(chunk.add_raw(1, 0)).collect());
     assert!(!world.entity_chunks_to_clean().contains(&chunk));
@@ -2070,6 +2092,15 @@ async fn observer_pulse_survives_a_save_and_reload_mid_tick()
     Ok(())
 }
 
+fn activate_heart_chunk(world: &Arc<super::World>, chunk_pos: Vector2<i32>) {
+    world
+        .forced_chunks
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(chunk_pos);
+    world.update_active_chunks();
+}
+
 #[tokio::test]
 async fn reloaded_heart_retry_runs_without_another_neighbor_update()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -2156,13 +2187,10 @@ async fn reloaded_heart_retry_runs_without_another_neighbor_update()
             .level
             .loaded_chunks
             .insert(chunk_pos, std::sync::Arc::new(chunk));
-        world
-            .forced_chunks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(chunk_pos);
-        world.update_active_chunks();
+        activate_heart_chunk(&world, chunk_pos);
         load_entities(&world, chunk_pos);
+        let active = rustc_hash::FxHashSet::from_iter([chunk_pos]);
+        assert!(world.block_entities_to_tick(&active).is_empty());
         let neighbor = ChunkData::empty_sync(1, 0);
         neighbor.set_block_absolute_y(0, 64, 8, log);
         world
@@ -2174,6 +2202,9 @@ async fn reloaded_heart_retry_runs_without_another_neighbor_update()
         }
         let state = CreakingHeartLikeProperties::from_state_id(world.get_block_state_id(&pos));
         assert_eq!(state.creaking_heart_state, CreakingHeartState::Dormant);
+        let ticking = world.block_entities_to_tick(&active);
+        assert_eq!(ticking.len(), 1);
+        assert_eq!(ticking[0].get_position(), pos);
         world.level.shutdown().await;
     }
     Ok(())
@@ -2224,19 +2255,17 @@ async fn recovered_natural_heart_ticks_without_a_block_entity_lookup()
     assert_eq!(world.get_block(&position.up()), &Block::AIR);
     assert_eq!(world.get_block(&position.down()), &Block::AIR);
 
-    world
-        .forced_chunks
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(chunk_pos);
-    world.update_active_chunks();
+    activate_heart_chunk(&world, chunk_pos);
     let heart = world
         .block_entities
         .get(&chunk_pos)
         .and_then(|entities| entities.get(&position).cloned())
         .ok_or("migration must register the heart before any lookup")?;
+    let active = rustc_hash::FxHashSet::from_iter([chunk_pos]);
+    assert_eq!(world.block_entities_to_tick(&active).len(), 1);
     heart.tick(&world);
     heart.tick(&world);
+    assert!(world.block_entities_to_tick(&active).is_empty());
     let updated = world.get_block_state_id(&position);
     assert_eq!(
         CreakingHeartLikeProperties::from_state_id(updated).creaking_heart_state,
@@ -2419,10 +2448,10 @@ async fn listener_collision_changes_in_ticking_chunks_invalidate_nearby_routes()
         },
         passive::cow::CowEntity,
     };
+    use std::sync::Arc;
     use windy_server_data::entity::EntityType;
     use windy_server_util::math::{vector2::Vector2, vector3::Vector3};
     use windy_server_world::{chunk::ChunkData, world::BlockFlags};
-    use std::sync::Arc;
 
     let folder = tempfile::tempdir()?;
     let world = world(&folder);
@@ -2673,9 +2702,9 @@ async fn repeated_entity_unload_preserves_saved_records() -> Result<(), Box<dyn 
     use crate::entity::{
         Entity, EntityBase, ai::test_support::world as test_world, passive::cow::CowEntity,
     };
+    use std::sync::Arc;
     use windy_server_data::entity::EntityType;
     use windy_server_util::math::{vector2::Vector2, vector3::Vector3};
-    use std::sync::Arc;
 
     let folder = tempfile::tempdir()?;
     let world = test_world(&folder);
@@ -2729,9 +2758,9 @@ async fn removal_clears_brain_memories_after_unload_serialization()
         },
         passive::cow::CowEntity,
     };
+    use std::sync::Arc;
     use windy_server_data::{dimension::Dimension, entity::EntityType};
     use windy_server_util::math::{vector2::Vector2, vector3::Vector3};
-    use std::sync::Arc;
     for unload in [false, true] {
         let folder = tempfile::tempdir()?;
         let world = world(&folder);
@@ -2783,9 +2812,9 @@ async fn removal_clears_brain_memories_after_unload_serialization()
 async fn removing_a_wither_clears_its_bossbar_registration_without_dropping_loot()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::entity::{Entity, EntityBase, ai::test_support::world, boss::wither::WitherEntity};
+    use std::sync::Arc;
     use windy_server_data::entity::EntityType;
     use windy_server_util::math::vector3::Vector3;
-    use std::sync::Arc;
     let folder = tempfile::tempdir()?;
     let world = world(&folder);
     let wither = WitherEntity::new(Entity::new(
@@ -2908,12 +2937,12 @@ fn set_test_ticket(world: &super::World, chunk_pos: Vector2<i32>, add: bool) {
 async fn stale_block_entity_snapshot_cannot_undo_a_save_or_removal()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::block::entities::{BlockEntity, chest::ChestBlockEntity};
-    use windy_server_world::chunk::ChunkData;
     use std::{
         any::Any,
         sync::{Arc, Mutex, atomic::AtomicI32, atomic::Ordering::Relaxed, mpsc},
         time::Duration,
     };
+    use windy_server_world::chunk::ChunkData;
 
     struct PausedSnapshot {
         value: AtomicI32,
@@ -3008,8 +3037,8 @@ async fn stale_block_entity_snapshot_cannot_undo_a_save_or_removal()
 async fn block_entity_save_refreshes_hopper_and_spawner_countdowns()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::block::entities::{hopper::HopperBlockEntity, mob_spawner::MobSpawnerBlockEntity};
-    use windy_server_world::chunk::ChunkData;
     use std::{sync::Arc, sync::atomic::Ordering::Relaxed};
+    use windy_server_world::chunk::ChunkData;
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -3067,9 +3096,9 @@ async fn block_entity_save_refreshes_hopper_and_spawner_countdowns()
 async fn block_entity_save_refreshes_moving_block_progress()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::block::entities::piston::PistonBlockEntity;
+    use std::sync::Arc;
     use windy_server_data::{Block, BlockDirection};
     use windy_server_world::chunk::ChunkData;
-    use std::sync::Arc;
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -3117,13 +3146,13 @@ async fn block_entity_save_refreshes_changed_timers_and_custom_data()
         BlockEntity, furnace::FurnaceBlockEntity,
         furnace_like_block_entity::CookingBlockEntityBase, jukebox::JukeboxBlockEntity,
     };
+    use std::sync::Arc;
     use windy_server_data::{
         Block, block_properties::JukeboxLikeProperties, item::Item, item_stack::ItemStack,
     };
     use windy_server_inventory::Inventory;
     use windy_server_nbt::tag::NbtTag;
     use windy_server_world::chunk::ChunkData;
-    use std::sync::Arc;
 
     let folder = tempfile::tempdir()?;
     let world = crate::entity::ai::test_support::world(&folder);
@@ -3213,9 +3242,9 @@ async fn block_entity_save_refreshes_changed_timers_and_custom_data()
 async fn chest_items_survive_chunk_unload_after_clean_save()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::block::entities::{BlockEntity, chest::ChestBlockEntity};
+    use std::sync::{Arc, atomic::Ordering};
     use windy_server_data::{item::Item, item_stack::ItemStack};
     use windy_server_inventory::Inventory;
-    use std::sync::{Arc, atomic::Ordering};
 
     let folder = tempfile::tempdir()?;
     let server = crate::entity::ai::test_support::server(&folder).await?;
@@ -3312,9 +3341,9 @@ async fn dragon_fight_periodic_autosave() -> Result<(), Box<dyn std::error::Erro
 async fn chest_items_persist_on_autosave_when_only_chest_modified()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::block::entities::{BlockEntity, chest::ChestBlockEntity};
+    use std::sync::{Arc, atomic::Ordering};
     use windy_server_data::{item::Item, item_stack::ItemStack};
     use windy_server_inventory::Inventory;
-    use std::sync::{Arc, atomic::Ordering};
 
     let folder = tempfile::tempdir()?;
     let server = crate::entity::ai::test_support::server(&folder).await?;
@@ -3386,9 +3415,9 @@ async fn chest_items_persist_on_autosave_when_only_chest_modified()
 async fn player_disconnect_releases_tickets_and_persists_chest_on_unload()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::block::entities::chest::ChestBlockEntity;
+    use std::sync::{Arc, atomic::Ordering};
     use windy_server_data::{item::Item, item_stack::ItemStack};
     use windy_server_inventory::Inventory;
-    use std::sync::{Arc, atomic::Ordering};
 
     let folder = tempfile::tempdir()?;
     let server = crate::entity::ai::test_support::server(&folder).await?;
@@ -3524,9 +3553,9 @@ fn assert_saved_post_processing_contains(world: &super::World, pending: BlockPos
 async fn generated_shape_removal_respects_cancellation_and_retries_replacements()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::plugin::api::events::{EventPriority, block::block_destroy::BlockDestroyEvent};
+    use rustc_hash::FxHashSet;
     use windy_server_nbt::tag::NbtTag;
     use windy_server_world::{ProtoChunk, chunk::ChunkData, world::BlockFlags};
-    use rustc_hash::FxHashSet;
 
     struct Protect {
         protected: BlockPos,
@@ -3555,7 +3584,8 @@ async fn generated_shape_removal_respects_cancellation_and_retries_replacements(
 
     let folder = tempfile::tempdir()?;
     let server = crate::entity::ai::test_support::server(&folder).await?;
-    let world = server.get_world_from_dimension(&windy_server_data::dimension::Dimension::OVERWORLD);
+    let world =
+        server.get_world_from_dimension(&windy_server_data::dimension::Dimension::OVERWORLD);
     for x in -1..=1 {
         for z in -1..=1 {
             world
