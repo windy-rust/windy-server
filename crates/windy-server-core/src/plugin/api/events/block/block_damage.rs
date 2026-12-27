@@ -1,0 +1,41 @@
+use crate::entity::player::Player;
+use std::sync::Arc;
+use windy_server_data::Block;
+use windy_server_macros::{Event, cancellable};
+use windy_server_util::math::position::BlockPos;
+
+/// An event that occurs when a player damages / breaks a block.
+#[cancellable]
+#[derive(Event, Clone)]
+pub struct BlockDamageEvent {
+    /// The player damaging the block.
+    pub player: Arc<Player>,
+
+    /// The block being damaged.
+    #[event(hidden = "air")]
+    pub block: &'static Block,
+
+    /// The position of the block.
+    pub block_pos: BlockPos,
+
+    /// Whether the block is instantly broken.
+    pub insta_break: bool,
+}
+
+impl BlockDamageEvent {
+    #[must_use]
+    pub const fn new(
+        player: Arc<Player>,
+        block: &'static Block,
+        block_pos: BlockPos,
+        insta_break: bool,
+    ) -> Self {
+        Self {
+            player,
+            block,
+            block_pos,
+            insta_break,
+            cancelled: false,
+        }
+    }
+}

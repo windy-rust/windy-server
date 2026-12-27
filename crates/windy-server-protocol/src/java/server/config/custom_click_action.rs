@@ -1,0 +1,52 @@
+use crate::{
+    ServerPacket, VarInt,
+    ser::{NetworkReadExt, NetworkReadSliceExt, NetworkWriteExt, ReadingError, WritingError},
+};
+use windy_server_data::packet::serverbound::config::CUSTOM_CLICK_ACTION;
+use windy_server_macros::java_packet;
+use windy_server_nbt::{BYTE_ID, END_ID, LONG_ARRAY_ID};
+use windy_server_util::version::JavaMinecraftVersion;
+
+const MAX_PAYLOAD_SIZE: usize = 65_536;
+
+#[java_packet(CUSTOM_CLICK_ACTION)]
+pub struct SCustomClickAction<'a> {
+    pub action_id: &'a str,
+    pub payload: Option<&'a [u8]>,
+}
+
+impl<'a> ServerPacket<'a> for SCustomClickAction<'a> {
+    fn read(bytebuf: &mut &'a [u8], _version: &JavaMinecraftVersion) -> Result<Self, ReadingError> {
+        let action_id = bytebuf.get_str_borrowed()?;
+        let length = bytebuf.get_var_int()?.0;
+        let tag = bytebuf.read_remaining_slice_borrowed(MAX_PAYLOAD_SIZE)?;
+        if usize::try_from(length) != Ok(tag.len()) {
+            return Err(ReadingError::Message(
+                "Invalid custom click payload length".into(),
+            ));
+        }
+        let payload = match tag {
+            [END_ID] => None,
+            [BYTE_ID..=LONG_ARRAY_ID, _, ..] => Some(tag),
+            _ => return Err(ReadingError::Message("Invalid custom click tag".into())),
+        };
+        Ok(Self { action_id, payload })
+    }
+}
+
+impl crate::ClientPacket for SCustomClickAction<'_> {
+    fn write_packet_data(
+        &self,
+        mut write: impl std::io::Write,
+        _version: &JavaMinecraftVersion,
+    ) -> Result<(), WritingError> {
+        let tag = match self.payload {
+            None => &[END_ID][..],
+            Some(tag @ [BYTE_ID..=LONG_ARRAY_ID, _, ..]) if tag.len() <= MAX_PAYLOAD_SIZE => tag,
+            Some(_) => return Err(WritingError::Message("Invalid custom click payload".into())),
+        };
+        write.write_string(self.action_id)?;
+        write.write_var_int(&VarInt(tag.len() as i32))?;
+        write.write_slice(tag)
+    }
+}

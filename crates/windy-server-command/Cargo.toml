@@ -1,0 +1,21 @@
+[package]
+name = "windy-server-command"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+windy-server-util.workspace = true
+windy-server-protocol = { workspace = true, features = ["default"] }
+windy-server-data = { workspace = true, features = ["default"] }
+windy-server-nbt.workspace = true
+windy-server-codecs.workspace = true
+
+uuid.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

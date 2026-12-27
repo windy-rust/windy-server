@@ -1,0 +1,12 @@
+{
+  "commands.windy-server.version": "windy-server %s\n",
+  "commands.windy-server.description": "輔佐萬民，共架迅捷精良之創世神司服器。\n",
+  "commands.windy-server.minecraft_version": "(創世神 %s，規約 %s)\n",
+  "commands.windy-server.github": "[GitHub 卷庫]",
+  "commands.windy-server.website": "[官網驛站]",
+  "commands.windy-server.version.hover": "擊以謄錄版本",
+  "commands.windy-server.description.hover": "擊以謄錄簡介",
+  "commands.windy-server.minecraft_version.hover": "擊以謄錄創世神版本",
+  "commands.windy-server.github.hover": "擊以啟卷庫。",
+  "commands.windy-server.website.hover": "擊以啟網址。"
+}

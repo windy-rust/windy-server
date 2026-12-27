@@ -1,0 +1,13 @@
+[package]
+name = "windy-server-datafix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+windy-server-data = { workspace = true, features = ["default"] }
+windy-server-nbt.workspace = true
+
+[lints]
+workspace = true

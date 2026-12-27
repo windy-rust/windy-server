@@ -1,0 +1,28 @@
+use std::sync::Arc;
+use windy_server_data::item_stack::ItemStack;
+use windy_server_macros::{Event, cancellable};
+use windy_server_util::math::position::BlockPos;
+
+use crate::world::World;
+
+/// An event that occurs when a vault displays an item.
+#[cancellable]
+#[derive(Event, Clone)]
+#[event(cancel_only)]
+pub struct VaultDisplayItemEvent {
+    pub block_pos: BlockPos,
+    pub world: Arc<World>,
+    pub item: ItemStack,
+}
+
+impl VaultDisplayItemEvent {
+    #[must_use]
+    pub const fn new(block_pos: BlockPos, world: Arc<World>, item: ItemStack) -> Self {
+        Self {
+            block_pos,
+            world,
+            item,
+            cancelled: false,
+        }
+    }
+}

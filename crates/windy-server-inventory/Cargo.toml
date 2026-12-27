@@ -1,0 +1,30 @@
+[package]
+name = "windy-server-inventory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+windy-server-protocol.workspace = true
+windy-server-data = { workspace = true, features = [
+    "item",
+    "screen",
+    "data_component",
+    "recipes",
+    "tag",
+    "enchantment",
+    "potion",
+    "statistic",
+] }
+
+windy-server-util.workspace = true
+windy-server-nbt.workspace = true
+
+rand.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

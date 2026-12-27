@@ -1,0 +1,12 @@
+{
+    "commands.windy-server.version": "windy-server %s\n",
+    "commands.windy-server.description": "Duke i fuqizuar të gjithë të hostojnë serverë Minecraft \ntë shpejtë dhe efikas.\n",
+    "commands.windy-server.minecraft_version": "(Minecraft %1$s, Protokolli %2$s)\n",
+    "commands.windy-server.github": "[Depoja në GitHub]",
+    "commands.windy-server.website": "[Faqja e internetit]",
+    "commands.windy-server.version.hover": "Kliko për të kopjuar versionin",
+    "commands.windy-server.description.hover": "Kliko për të kopjuar përshkrimin",
+    "commands.windy-server.minecraft_version.hover": "Kliko për të kopjuar versionin e Minecraft",
+    "commands.windy-server.github.hover": "Kliko për të hapur depon.",
+    "commands.windy-server.website.hover": "Kliko për të hapur faqen e internetit."
+}

@@ -1,0 +1,12 @@
+{
+    "commands.windy-server.version": "windy-server %s\n",
+    "commands.windy-server.description": "讓每個人都能架設高速及高效能的 Minecraft 伺服器。\n",
+    "commands.windy-server.minecraft_version": "(Minecraft %s，協定 %s)\n",
+    "commands.windy-server.github": "[GitHub 原始碼庫]",
+    "commands.windy-server.website": "[官方網站]",
+    "commands.windy-server.version.hover": "點擊以複製版本號",
+    "commands.windy-server.description.hover": "點擊以複製描述",
+    "commands.windy-server.minecraft_version.hover": "點擊以複製 Minecraft 版本",
+    "commands.windy-server.github.hover": "點擊以開啟原始碼庫。",
+    "commands.windy-server.website.hover": "點擊以開啟官方網站。"
+}

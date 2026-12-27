@@ -1,0 +1,6 @@
+crates/windy-server-plugin-wit/*/*.wit text eol=lf
+crates/windy-server-plugin-api/bindings.rs.in text eol=lf
+crates/windy-server-plugin-api/wit/*.wit text eol=lf linguist-generated=true
+crates/windy-server-plugin-api/src/generated/*.rs text eol=lf linguist-generated=true
+tools/windy-server-api-compiler/contracts/*/*.wit.in text eol=lf
+tools/windy-server-api-compiler/contracts/*/abi.lock text eol=lf

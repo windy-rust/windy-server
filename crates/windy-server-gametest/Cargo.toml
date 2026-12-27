@@ -1,0 +1,24 @@
+[package]
+name = "windy-server-gametest"
+version.workspace = true
+description = "Minecraft GameTest framework for windy-server."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+windy-server-data = { workspace = true, features = ["block"] }
+windy-server-macros.workspace = true
+windy-server-nbt.workspace = true
+windy-server-util.workspace = true
+windy-server-world.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[lints]
+workspace = true

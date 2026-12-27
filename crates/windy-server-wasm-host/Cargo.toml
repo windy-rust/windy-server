@@ -1,0 +1,63 @@
+[package]
+name = "windy-server-wasm-host"
+version.workspace = true
+description = "WebAssembly plugin host for the windy-server server."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[build-dependencies]
+windy-server-api-compiler.workspace = true
+
+[dependencies]
+windy-server-core.workspace = true
+windy-server-plugin-host.workspace = true
+windy-server-native-wit.workspace = true
+windy-server-plugin-runtime.workspace = true
+tokio = { workspace = true, features = [
+    "fs",
+    "macros",
+    "rt-multi-thread",
+    "sync",
+    "time",
+] }
+tracing.workspace = true
+wasmtime = { workspace = true }
+wasmtime-wasi = { workspace = true }
+wasmtime-wasi-http = { workspace = true }
+
+windy-server-data = { workspace = true, features = ["default"] }
+windy-server-inventory.workspace = true
+windy-server-macros.workspace = true
+windy-server-nbt.workspace = true
+windy-server-protocol = { workspace = true, features = ["default"] }
+windy-server-util.workspace = true
+windy-server-world.workspace = true
+bytes.workspace = true
+crossbeam.workspace = true
+flate2.workspace = true
+rustc-hash.workspace = true
+rand.workspace = true
+ref-cast.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+wasmparser.workspace = true
+windy-server-auth.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+hyper = { workspace = true }
+serde.workspace = true
+thiserror.workspace = true
+wasm-encoder.workspace = true
+
+[dev-dependencies]
+wasmtime = { workspace = true, features = ["wat"] }
+tempfile.workspace = true
+wasm-encoder.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

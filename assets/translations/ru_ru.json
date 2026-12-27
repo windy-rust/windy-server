@@ -1,0 +1,12 @@
+{
+    "commands.windy-server.version": "windy-server %s\n",
+    "commands.windy-server.description": "Помогаем каждому запускать быстрые \nи эффективные сервера в Minecraft.\n",
+    "commands.windy-server.minecraft_version": "(Minecraft %s, Протокол %s)\n",
+    "commands.windy-server.github": "[Github репозиторий]",
+    "commands.windy-server.website": "[Сайт]",
+    "commands.windy-server.version.hover": "Нажмите чтобы скопировать версию",
+    "commands.windy-server.description.hover": "Нажмите чтобы скопировать описание",
+    "commands.windy-server.minecraft_version.hover": "Нажмите чтобы скопировать версию Minecraft",
+    "commands.windy-server.github.hover": "Нажмите чтобы открыть репозиторий.",
+    "commands.windy-server.website.hover": "Нажмите чтобы открыть сайт."
+}

@@ -1,0 +1,44 @@
+[package]
+name = "windy-server"
+version.workspace = true
+description = "Empowering everyone to host fast and efficient Minecraft servers."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.tauri-winres]
+# FileDescription is handled as the Program name by Windows!
+FileDescription = "windy-server"
+OriginalFilename = "windy-server.exe"
+LegalCopyright = "Copyright © 2026 Aleksander Medvedev"
+
+[dependencies]
+windy-server-core.workspace = true
+windy-server-wasm-host.workspace = true
+windy-server-config.workspace = true
+windy-server-data = { workspace = true, features = ["default"] }
+windy-server-gametest.workspace = true
+windy-server-util.workspace = true
+windy-server-world.workspace = true
+
+rayon.workspace = true
+clap.workspace = true
+colored.workspace = true
+terminal_size.workspace = true
+zip.workspace = true
+rustls.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+tracing.workspace = true
+console-subscriber = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc.workspace = true
+
+[features]
+console-subscriber = ["dep:console-subscriber"]
+
+[lints]
+workspace = true

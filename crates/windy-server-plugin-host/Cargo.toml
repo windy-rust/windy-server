@@ -1,0 +1,33 @@
+[package]
+name = "windy-server-plugin-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bytes.workspace = true
+postcard.workspace = true
+windy-server-config.workspace = true
+windy-server-core.workspace = true
+windy-server-data.workspace = true
+windy-server-inventory.workspace = true
+windy-server-macros.workspace = true
+windy-server-nbt.workspace = true
+windy-server-protocol.workspace = true
+windy-server-util.workspace = true
+windy-server-world.workspace = true
+rand.workspace = true
+ref-cast.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
+time = { workspace = true, features = ["formatting", "parsing", "macros", "local-offset"] }
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+tracing-serde-structured.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+use crate::entity::player::Player;
+use std::sync::Arc;
+use windy_server_macros::{Event, cancellable};
+
+/// Base event triggered during inventory interaction.
+#[cancellable]
+#[derive(Event, Clone)]
+pub struct InventoryInteractEvent {
+    /// The player interacting with the inventory.
+    pub player: Arc<Player>,
+}
+
+impl InventoryInteractEvent {
+    #[must_use]
+    pub const fn new(player: Arc<Player>) -> Self {
+        Self {
+            player,
+            cancelled: false,
+        }
+    }
+}
