@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-use pumpkin::GameTestOptions;
+use windy_server::GameTestOptions;
 use windy_server_config::{AdvancedConfiguration, BasicConfiguration, TelemetryConfig};
 use windy_server_core::{
     STOP_INTERRUPT,

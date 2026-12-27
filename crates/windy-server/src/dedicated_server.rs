@@ -4,7 +4,7 @@ use std::{
     time::Instant,
 };
 
-use pumpkin::DedicatedServerOptions;
+use windy_server::DedicatedServerOptions;
 use windy_server_config::{LoadConfiguration, WindyServerConfig};
 use windy_server_core::{
     WindyServer, SERVER_EXIT_CODE, data::VanillaData, plugin::loader::PluginLoader,
