@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicI32, AtomicU8, Ordering},
 };
 
+use windy_server_data::BlockState;
 use windy_server_data::entity::EntityType;
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
@@ -10,6 +11,7 @@ use windy_server_data::sound::Sound;
 use windy_server_data::tag::{self, Taggable};
 use windy_server_nbt::compound::NbtCompound;
 use windy_server_protocol::codec::var_int::VarInt;
+use windy_server_util::math::position::BlockPos;
 use rand::RngExt;
 
 use crate::entity::{
@@ -239,6 +241,10 @@ impl AgeableMob for PandaEntity {
     fn get_ageable_data(&self) -> &AgeableData {
         &self.ageable_data
     }
+
+    fn default_baby_spawn_chance(&self) -> f32 {
+        crate::entity::ageable::PANDA_BABY_SPAWN_CHANCE
+    }
 }
 
 impl Animal for PandaEntity {
@@ -250,6 +256,23 @@ impl Animal for PandaEntity {
 }
 
 impl Mob for PandaEntity {
+    fn can_dispenser_equip_into_slot(
+        &self,
+        slot: &windy_server_data::data_component_impl::EquipmentSlot,
+    ) -> bool {
+        *slot == windy_server_data::data_component_impl::EquipmentSlot::MAIN_HAND
+            && self.mob_entity.can_pick_up_loot()
+    }
+
+    // Needs pandas eating from their hand first.
+    fn wants_to_pick_up(&self, _stack: &ItemStack) -> bool {
+        false
+    }
+
+    fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {
+        self.play_entity_sound(Sound::EntityPandaStep, 0.15, 1.0);
+    }
+
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
         Some(self)
     }
@@ -259,13 +282,11 @@ impl Mob for PandaEntity {
     }
 
     fn mob_write_nbt(&self, nbt: &mut NbtCompound) {
-        self.write_ageable_nbt(nbt);
         nbt.put_string("MainGene", self.get_main_gene().as_str().to_string());
         nbt.put_string("HiddenGene", self.get_hidden_gene().as_str().to_string());
     }
 
     fn mob_read_nbt(&self, nbt: &NbtCompound) {
-        self.read_ageable_nbt(nbt);
         if let Some(main) = nbt.get_string("MainGene") {
             self.set_main_gene(PandaGene::from_name(main));
         }
@@ -311,6 +332,6 @@ impl Mob for PandaEntity {
     }
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
-        self.animal_interact(player, item_stack, Sound::EntityPandaAmbient)
+        self.animal_interact(player, item_stack)
     }
 }

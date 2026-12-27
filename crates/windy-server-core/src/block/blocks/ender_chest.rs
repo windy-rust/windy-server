@@ -3,11 +3,13 @@ use std::sync::Mutex;
 
 use crate::block::entities::ender_chest::EnderChestBlockEntity;
 use crate::block::{
-    BlockBehaviour, GetScreenHandlerFactoryArgs, NormalUseArgs, OnPlaceArgs,
-    OnSyncedBlockEventArgs, PathComputationType, PlacedArgs, registry::BlockActionResult,
+    BlockBehaviour, GetScreenHandlerFactoryArgs, GetStateForNeighborUpdateArgs, NormalUseArgs,
+    OnPlaceArgs, OnSyncedBlockEventArgs, PathComputationType, PlacedArgs,
+    registry::BlockActionResult,
 };
 use crate::world::World;
 use windy_server_data::block_properties::LadderLikeProperties;
+use windy_server_data::fluid::Fluid;
 use windy_server_data::{BlockState, BlockStateId, translation};
 use windy_server_inventory::ViewerCountTracker;
 use windy_server_inventory::{
@@ -19,6 +21,7 @@ use windy_server_inventory::{
 use windy_server_macros::windy_server_block;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::text::TextComponent;
+use windy_server_world::tick::TickPriority;
 
 pub struct EnderChestScreenFactory {
     pub inventory: Arc<EnderChestInventory>,
@@ -65,6 +68,22 @@ impl BlockBehaviour for EnderChestBlock {
             .opposite();
         props.waterlogged = args.replacing.water_source();
         props.to_state_id(args.block)
+    }
+
+    fn get_state_for_neighbor_update(
+        &self,
+        args: GetStateForNeighborUpdateArgs<'_>,
+    ) -> BlockStateId {
+        let props = LadderLikeProperties::from_state_id(args.state_id);
+        if props.waterlogged {
+            args.world.schedule_fluid_tick(
+                &Fluid::WATER,
+                *args.position,
+                Fluid::WATER.flow_speed as u8,
+                TickPriority::Normal,
+            );
+        }
+        args.state_id
     }
 
     fn on_synced_block_event(&self, args: OnSyncedBlockEventArgs<'_>) -> bool {
@@ -132,7 +151,6 @@ impl BlockBehaviour for EnderChestBlock {
 }
 
 fn is_chest_blocked(world: &World, block_pos: &BlockPos) -> bool {
-    // TODO: Block opening when a cat is sitting on top.
     has_block_on_top(world, block_pos)
 }
 fn has_block_on_top(world: &World, block_pos: &BlockPos) -> bool {

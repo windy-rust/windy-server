@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicI32, AtomicI64, Ordering},
 };
 
+use windy_server_data::BlockState;
+use windy_server_data::data_component_impl::EquipmentSlot;
 use windy_server_data::entity::EntityType;
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
@@ -10,6 +12,7 @@ use windy_server_data::sound::{Sound, SoundCategory};
 use windy_server_data::tag::{self, Taggable};
 use windy_server_nbt::compound::NbtCompound;
 use windy_server_protocol::codec::var_int::VarInt;
+use windy_server_util::math::position::BlockPos;
 
 use crate::entity::{
     Entity, EntityBase,
@@ -21,6 +24,8 @@ use crate::entity::{
     mob::{Mob, MobEntity},
     player::Player,
 };
+
+pub const EQUIPMENT_SLOT_ANTENNA: EquipmentSlot = EquipmentSlot::SADDLE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
@@ -193,6 +198,10 @@ impl CustomSound for CopperGolemEntity {
 }
 
 impl Mob for CopperGolemEntity {
+    fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {
+        self.play_entity_sound(self.step_sound(), 1.0, 1.0);
+    }
+
     fn as_custom_sound(&self) -> Option<&dyn crate::entity::custom_sound::CustomSound> {
         Some(self)
     }

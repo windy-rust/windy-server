@@ -99,8 +99,7 @@ impl<'a, R: NetworkReadExt + ?Sized> windy_server_nbt::deserializer::NbtDataSour
                 e.to_string(),
             ))
         })?;
-        let string =
-            cesu8::from_java_cesu8(&buf).map_err(|_| windy_server_nbt::Error::Cesu8DecodingError)?;
+        let string = windy_server_nbt::cesu8::from_java_cesu8(&buf)?;
         Ok(Cow::Owned(string.into_owned()))
     }
 

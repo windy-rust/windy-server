@@ -1,9 +1,14 @@
 use crate::entity::Entity;
+use crate::entity::EntityBase;
 use crate::entity::mob::equipment::RegionalDifficulty;
 use crate::entity::mob::zombie::ZombieEntityBase;
 use crate::entity::mob::{Mob, MobEntity};
 use crate::world::World;
+use windy_server_data::BlockState;
+use windy_server_data::item_stack::ItemStack;
+use windy_server_data::sound::Sound;
 use windy_server_nbt::compound::NbtCompound;
+use windy_server_util::math::position::BlockPos;
 use std::sync::Arc;
 
 pub struct ZombieEntity {
@@ -26,6 +31,22 @@ impl ZombieEntity {
 }
 
 impl Mob for ZombieEntity {
+    fn xp_reward(&self) -> u32 {
+        self.entity.xp_reward()
+    }
+
+    fn can_hold_item(&self, stack: &ItemStack) -> bool {
+        self.entity.can_hold_item(stack)
+    }
+
+    fn wants_to_pick_up(&self, stack: &ItemStack) -> bool {
+        super::wants_to_pick_up(self, stack)
+    }
+
+    fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {
+        self.play_entity_sound(Sound::EntityZombieStep, 0.15, 1.0);
+    }
+
     fn get_mob_entity(&self) -> &MobEntity {
         &self.entity.mob_entity
     }

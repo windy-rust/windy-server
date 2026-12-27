@@ -3,12 +3,13 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
+use windy_server_data::BlockState;
 use windy_server_data::entity::EntityType;
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
-use windy_server_data::sound::Sound;
 use windy_server_data::tag::{self, Taggable};
 use windy_server_nbt::compound::NbtCompound;
+use windy_server_util::math::position::BlockPos;
 
 use crate::entity::{
     Entity, EntityBase,
@@ -125,6 +126,24 @@ impl Animal for HappyGhastEntity {
 }
 
 impl Mob for HappyGhastEntity {
+    fn mob_support_quad_leash_as_holder(&self) -> bool {
+        true
+    }
+
+    fn can_dispenser_equip_into_slot(
+        &self,
+        slot: &windy_server_data::data_component_impl::EquipmentSlot,
+    ) -> bool {
+        *slot == windy_server_data::data_component_impl::EquipmentSlot::BODY
+    }
+
+    fn should_stay_close_to_leash_holder(&self) -> bool {
+        false
+    }
+
+    /// Vanilla `HappyGhast` steps silently.
+    fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {}
+
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
         Some(self)
     }
@@ -201,9 +220,9 @@ impl Mob for HappyGhastEntity {
 
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         if self.is_baby() {
-            return self.animal_interact(player, item_stack, Sound::EntityGhastlingAmbient);
+            return self.animal_interact(player, item_stack);
         }
 
-        self.animal_interact(player, item_stack, Sound::EntityHappyGhastAmbient)
+        self.animal_interact(player, item_stack)
     }
 }

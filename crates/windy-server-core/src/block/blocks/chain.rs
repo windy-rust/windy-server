@@ -1,6 +1,10 @@
-use crate::block::{BlockBehaviour, BlockMetadata, OnPlaceArgs, PathComputationType};
-use windy_server_data::block_properties::Axis;
+use crate::block::{
+    BlockBehaviour, BlockMetadata, GetStateForNeighborUpdateArgs, OnPlaceArgs, PathComputationType,
+};
+use windy_server_data::block_properties::{Axis, IronChainLikeProperties};
+use windy_server_data::fluid::Fluid;
 use windy_server_data::{BlockDirection, BlockId, BlockState, BlockStateId};
+use windy_server_world::tick::TickPriority;
 
 pub struct ChainBlock;
 
@@ -19,8 +23,7 @@ impl BlockMetadata for ChainBlock {
 
 impl BlockBehaviour for ChainBlock {
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
-        let mut props =
-            windy_server_data::block_properties::IronChainLikeProperties::default(args.block);
+        let mut props = IronChainLikeProperties::default(args.block);
         props.r#waterlogged = args.replacing.water_source();
         props.r#axis = match args.direction {
             BlockDirection::East | BlockDirection::West => Axis::X,
@@ -29,6 +32,22 @@ impl BlockBehaviour for ChainBlock {
         };
 
         props.to_state_id(args.block)
+    }
+
+    fn get_state_for_neighbor_update(
+        &self,
+        args: GetStateForNeighborUpdateArgs<'_>,
+    ) -> BlockStateId {
+        let props = IronChainLikeProperties::from_state_id(args.state_id);
+        if props.waterlogged {
+            args.world.schedule_fluid_tick(
+                &Fluid::WATER,
+                *args.position,
+                Fluid::WATER.flow_speed as u8,
+                TickPriority::Normal,
+            );
+        }
+        args.state_id
     }
 
     fn is_pathfindable(&self, _state: &BlockState, _computation_type: PathComputationType) -> bool {

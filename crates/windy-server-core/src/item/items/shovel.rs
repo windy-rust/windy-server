@@ -5,8 +5,9 @@ use crate::server::Server;
 use windy_server_data::BlockDirection;
 use windy_server_data::block_properties::CampfireLikeProperties;
 use windy_server_data::data_component_impl::BlockTransformerImpl;
+use windy_server_data::game_event::GameEvent;
 use windy_server_data::item_stack::ItemStack;
-use windy_server_data::sound::{Sound, SoundCategory};
+use windy_server_data::sound::SoundCategory;
 use windy_server_data::world::WorldEvent;
 use windy_server_data::{Block, tag};
 use windy_server_util::GameMode;
@@ -56,6 +57,7 @@ impl ItemBehaviour for ShovelItem {
             }
 
             world.set_block_state(&location, result.new_state_id, BlockFlags::NOTIFY_ALL);
+            world.emit_game_event(GameEvent::BlockChange.name(), location.to_f64());
             damage = result.entry.item_damage_per_use;
             changed = true;
         } else if block == &Block::CAMPFIRE || block == &Block::SOUL_CAMPFIRE {
@@ -70,13 +72,7 @@ impl ItemBehaviour for ShovelItem {
                     campfire_props.to_state_id(block),
                     BlockFlags::NOTIFY_ALL,
                 );
-                world.play_sound_fine(
-                    Sound::BlockFireExtinguish,
-                    SoundCategory::Ambient,
-                    &location.to_f64(),
-                    0.5,
-                    2.0,
-                );
+                world.emit_game_event(GameEvent::BlockChange.name(), location.to_f64());
                 changed = true;
             }
         }

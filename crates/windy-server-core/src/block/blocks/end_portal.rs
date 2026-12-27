@@ -1,16 +1,23 @@
 use std::sync::Arc;
 
 use crate::block::BlockBehaviour;
+use crate::block::GetInsideCollisionShapeArgs;
 use crate::block::OnEntityCollisionArgs;
 use crate::block::PlacedArgs;
 use crate::block::entities::end_portal::EndPortalBlockEntity;
 use windy_server_data::dimension::Dimension;
 use windy_server_macros::windy_server_block;
+use windy_server_util::math::boundingbox::BoundingBox;
+use windy_server_util::math::vector3::Vector3;
 
 #[windy_server_block("minecraft:end_portal")]
 pub struct EndPortalBlock;
 
 impl BlockBehaviour for EndPortalBlock {
+    fn get_inside_collision_shape(&self, _args: GetInsideCollisionShapeArgs<'_>) -> BoundingBox {
+        BoundingBox::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(1.0, 0.75, 1.0))
+    }
+
     fn on_entity_collision(&self, args: OnEntityCollisionArgs<'_>) {
         let target_world =
             if args.world.dimension.minecraft_name == Dimension::THE_END.minecraft_name {

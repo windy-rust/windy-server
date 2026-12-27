@@ -1,12 +1,15 @@
 use crate::block::{
     BlockBehaviour, GetStateForNeighborUpdateArgs, OnPlaceArgs, PathComputationType,
+    is_exception_for_connection,
 };
 use crate::world::World;
 use windy_server_data::block_properties::HorizontalFacing;
+use windy_server_data::fluid::Fluid;
 use windy_server_data::tag::Taggable;
 use windy_server_data::{Block, BlockDirection, BlockState, BlockStateId, HorizontalFacingExt, tag};
 use windy_server_macros::windy_server_block_from_tag;
 use windy_server_util::math::position::BlockPos;
+use windy_server_world::tick::TickPriority;
 
 type GlassPaneProperties = windy_server_data::block_properties::OakFenceLikeProperties;
 
@@ -26,6 +29,14 @@ impl BlockBehaviour for GlassPaneBlock {
         args: GetStateForNeighborUpdateArgs<'_>,
     ) -> BlockStateId {
         let pane_props = GlassPaneProperties::from_state_id(args.state_id);
+        if pane_props.waterlogged {
+            args.world.schedule_fluid_tick(
+                &Fluid::WATER,
+                *args.position,
+                Fluid::WATER.flow_speed as u8,
+                TickPriority::Normal,
+            );
+        }
         compute_pane_state(pane_props, args.world, args.block, args.position)
     }
 
@@ -45,9 +56,10 @@ pub fn compute_pane_state(
         let (other_block, other_block_state) = world.get_block_and_state(&other_block_pos);
 
         let connected = other_block == block
-            || other_block_state.is_side_solid(direction.opposite().to_block_direction())
+            || (!is_exception_for_connection(other_block)
+                && other_block_state.is_side_solid(direction.opposite().to_block_direction()))
             || other_block.has_tag(&tag::Block::C_GLASS_PANES)
-            || other_block == &Block::IRON_BARS
+            || other_block.has_tag(&tag::Block::MINECRAFT_BARS)
             || other_block.has_tag(&tag::Block::MINECRAFT_WALLS);
 
         match direction {

@@ -10,7 +10,7 @@ pub fn get_test_instance_json(path: &str) -> Option<&'static str> {
             "../../../../assets/datapack/data/minecraft/test_instance/always_pass.json"
         )),
         "windy-server:creeper_should_run_from_cat" => Some(include_str!(
-            "../../../../assets/tests/datapacks/windy-server-unit-test-example/data/windy-server/test_instance/creeper_should_run_from_cat.json"
+            "../../../../assets/tests/datapacks/windy-server-unit-test/data/windy-server/test_instance/creeper_should_run_from_cat.json"
         )),
         "windy-server:summon_command_regression" => Some(include_str!(
             "../../../../assets/tests/datapacks/windy-server-unit-test/data/windy-server/test_instance/summon_command_regression.json"

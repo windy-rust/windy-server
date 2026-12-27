@@ -1,4 +1,3 @@
-use itertools::Itertools;
 use windy_server_data::fluid::{Fluid, FluidState};
 use windy_server_data::tag::{self};
 use windy_server_data::{Block, BlockDirection, BlockState, BlockStateId};
@@ -93,8 +92,7 @@ impl MatchingBlocksBlockPredicate {
             }
             MatchingBlocksWrapper::Multiple(blocks) => blocks
                 .iter()
-                .map(|s| s.strip_prefix("minecraft:").unwrap_or(s))
-                .contains(block.name),
+                .any(|s| s.strip_prefix("minecraft:").unwrap_or(s) == block.name),
         }
     }
 
@@ -109,8 +107,7 @@ impl MatchingBlocksBlockPredicate {
             }
             MatchingBlocksWrapper::Multiple(blocks) => blocks
                 .iter()
-                .map(|s| s.strip_prefix("minecraft:").unwrap_or(s))
-                .contains(block.name),
+                .any(|s| s.strip_prefix("minecraft:").unwrap_or(s) == block.name),
         }
     }
 }
@@ -175,8 +172,7 @@ impl MatchingFluidsBlockPredicate {
             }
             MatchingBlocksWrapper::Multiple(blocks) => blocks
                 .iter()
-                .map(|s| s.strip_prefix("minecraft:").unwrap_or(s))
-                .contains(fluid.name),
+                .any(|s| s.strip_prefix("minecraft:").unwrap_or(s) == fluid.name),
         }
     }
 
@@ -196,8 +192,7 @@ impl MatchingFluidsBlockPredicate {
             }
             MatchingBlocksWrapper::Multiple(blocks) => blocks
                 .iter()
-                .map(|s| s.strip_prefix("minecraft:").unwrap_or(s))
-                .contains(fluid_name),
+                .any(|s| s.strip_prefix("minecraft:").unwrap_or(s) == fluid_name),
         }
     }
 }

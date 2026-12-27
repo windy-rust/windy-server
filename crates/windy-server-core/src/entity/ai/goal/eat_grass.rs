@@ -5,6 +5,7 @@ use windy_server_data::Block;
 use windy_server_data::entity::EntityStatus;
 use windy_server_data::tag::{self, Taggable};
 use windy_server_data::world::WorldEvent;
+use windy_server_protocol::bedrock::server::ActorEventID;
 use windy_server_world::world::BlockFlags;
 use rand::RngExt;
 
@@ -72,10 +73,11 @@ impl Goal for EatGrassGoal {
     fn start(&mut self, mob: &dyn Mob) {
         self.timer = self.get_tick_count(MAX_TIMER);
         let entity = &mob.get_mob_entity().living_entity.entity;
-        entity
-            .world
-            .load()
-            .send_entity_status(entity, EntityStatus::EatGrass, None);
+        entity.world.load().send_entity_status(
+            entity,
+            EntityStatus::EatGrass,
+            ActorEventID::EatGrass,
+        );
         let steered = mob.get_mob_entity().steered();
         let mut navigator = steered.navigator();
         navigator.stop();

@@ -5,6 +5,7 @@ use crate::item::ItemMetadata;
 use crate::server::Server;
 use crate::world::World;
 use windy_server_data::BlockDirection;
+use windy_server_data::game_event::GameEvent;
 use windy_server_data::item::Item;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::{Block, BlockStateId};
@@ -69,6 +70,12 @@ impl ItemBehaviour for FlintAndSteelItem {
                     pitch,
                 );
                 world.set_block_state(&pos, new_state_id, BlockFlags::NOTIFY_ALL);
+                let event = if pos == location {
+                    GameEvent::BlockChange
+                } else {
+                    GameEvent::BlockPlace
+                };
+                world.emit_game_event(event.name(), pos.to_f64());
             },
             &world,
             location,

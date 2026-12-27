@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicI32, AtomicU64, Ordering},
 };
 
+use windy_server_data::BlockState;
 use windy_server_data::damage::DamageType;
 use windy_server_data::entity::EntityType;
 use windy_server_data::item::Item;
@@ -11,6 +12,7 @@ use windy_server_data::sound::{Sound, SoundCategory};
 use windy_server_data::tag::{self, Taggable};
 use windy_server_nbt::compound::NbtCompound;
 use windy_server_protocol::codec::var_int::VarInt;
+use windy_server_util::math::position::BlockPos;
 
 use crate::entity::{
     Entity, EntityBase,
@@ -284,6 +286,10 @@ impl AgeableMob for ArmadilloEntity {
 }
 
 impl Animal for ArmadilloEntity {
+    fn play_eating_sound(&self) {
+        self.make_sound(Sound::EntityArmadilloEat);
+    }
+
     fn is_food(&self, item_stack: &ItemStack) -> bool {
         item_stack
             .item
@@ -293,6 +299,10 @@ impl Animal for ArmadilloEntity {
 }
 
 impl Mob for ArmadilloEntity {
+    fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {
+        self.play_entity_sound(Sound::EntityArmadilloStep, 0.15, 1.0);
+    }
+
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
         Some(self)
     }
@@ -422,6 +432,6 @@ impl Mob for ArmadilloEntity {
         if self.is_scared() {
             return false;
         }
-        self.animal_interact(player, item_stack, Sound::EntityArmadilloAmbient)
+        self.animal_interact(player, item_stack)
     }
 }

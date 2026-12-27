@@ -5,6 +5,7 @@ use crate::server::Server;
 use windy_server_data::BlockDirection;
 use windy_server_data::block_transformer::DropStrategy;
 use windy_server_data::data_component_impl::BlockTransformerImpl;
+use windy_server_data::game_event::GameEvent;
 use windy_server_data::item_stack::ItemStack;
 use windy_server_data::sound::SoundCategory;
 use windy_server_data::{Block, tag};
@@ -56,6 +57,7 @@ impl ItemBehaviour for HoeItem {
             }
 
             world.set_block_state(&location, result.new_state_id, BlockFlags::NOTIFY_ALL);
+            world.emit_game_event(GameEvent::BlockChange.name(), location.to_f64());
 
             if let Some(loot_key) = result.entry.loot
                 && let Some(loot_table) = world.get_loot_table(loot_key)

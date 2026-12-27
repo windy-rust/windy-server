@@ -3,7 +3,7 @@ use std::any::Any;
 use crate::entity::player::Player;
 use crate::item::{ItemBehaviour, ItemMetadata};
 use windy_server_data::item::Item;
-use windy_server_data::sound::{Sound, SoundCategory};
+use windy_server_data::statistic::StatisticCategory;
 use windy_server_util::Hand;
 
 pub struct WritableBookItem;
@@ -35,11 +35,7 @@ impl ItemBehaviour for WritableBookItem {
         if item.id == Item::WRITTEN_BOOK.id {
             player.open_book(hand);
         }
-        player.world().play_sound(
-            Sound::ItemBookPageTurn,
-            SoundCategory::Players,
-            &player.position(),
-        );
+        player.increment_stat(StatisticCategory::Used, i32::from(item.id), 1);
     }
 
     fn as_any(&self) -> &dyn Any {
