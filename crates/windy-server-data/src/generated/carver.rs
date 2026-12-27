@@ -7,7 +7,7 @@ use windy_server_util::math::int_provider::{
     BiasedToBottomIntProvider, ConstantIntProvider, IntProvider, NormalIntProvider,
     UniformIntProvider, VeryBiasedToBottomIntProvider,
 };
-use windy_server_util::y_offset::{AboveBottom, Absolute, BelowTop, YOffset};
+use windy_server_util::y_offset::{AboveBottom, Absolute, BelowTop, RelativeToSeaLevel, YOffset};
 #[derive(Clone, Debug)]
 pub enum HeightProvider {
     Uniform(UniformHeightProvider),

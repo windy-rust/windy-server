@@ -1,0 +1,35 @@
+[package]
+name = "windy-server-wasm-host"
+version.workspace = true
+description = "WebAssembly plugin host for the windy-server server."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+# Plugins built against the v0.2 API. Off until the v0.2 ABI is finished; without it a v0.2
+# plugin is rejected at load time and the v0.2 host stays out of the server binary.
+v0_2 = ["dep:windy-server-wasm-host-v0_2"]
+
+[dependencies]
+windy-server-core.workspace = true
+windy-server-wasm-host-common.workspace = true
+windy-server-wasm-host-v0_1.workspace = true
+windy-server-wasm-host-v0_2 = { workspace = true, optional = true }
+windy-server-plugin-runtime.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+wasmtime = { workspace = true }
+wasmtime-wasi = { workspace = true }
+wasmtime-wasi-http = { workspace = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+wasm-encoder.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

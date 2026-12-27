@@ -1,4 +1,4 @@
-use windy_server_data::structures::StructureSet;
+use windy_server_data::structures::StructureKeys;
 use windy_server_data::tag::{self, RegistryKey};
 use windy_server_data::translation;
 use windy_server_util::identifier::Identifier;
@@ -62,14 +62,11 @@ fn suggest_for_registry(registry: &Identifier, builder: SuggestionsBuilder) -> S
     let tag_names = |key: RegistryKey| tag::get_latest_map(key).keys().map(|tag| format!("#{tag}"));
 
     if *registry == STRUCTURE_REGISTRY {
-        // The generator models vanilla's structure sets, so those are the
-        // locatable names. There is no structure tag data to offer.
+        let structures = StructureKeys::all_names()
+            .iter()
+            .map(|&name| name.to_string());
         builder
-            .filter_and_suggest_iter(
-                StructureSet::NAMES
-                    .iter()
-                    .map(|name| format!("minecraft:{name}")),
-            )
+            .filter_and_suggest_iter(structures.chain(tag_names(RegistryKey::WorldgenStructure)))
             .build()
     } else if *registry == BIOME_REGISTRY {
         let biomes = windy_server_data::biome::Biome::ALL

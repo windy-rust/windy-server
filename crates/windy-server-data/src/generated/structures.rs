@@ -4,7 +4,7 @@ use windy_server_util::random::{
     RandomGenerator, RandomImpl, get_carver_seed, get_region_seed, legacy_rand::LegacyRand,
     xoroshiro128::Xoroshiro,
 };
-use windy_server_util::y_offset::{AboveBottom, Absolute, BelowTop, YOffset};
+use windy_server_util::y_offset::{AboveBottom, Absolute, BelowTop, RelativeToSeaLevel, YOffset};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum StructureKeys {
     PillagerOutpost,
