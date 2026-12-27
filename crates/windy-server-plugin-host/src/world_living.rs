@@ -2,16 +2,15 @@ use crate::{
     common::Hand,
     status_effect::{StatusEffectInstance, StatusEffectType},
 };
+use ref_cast::RefCast;
+use std::sync::{Arc, atomic::Ordering};
 use windy_server_core::entity::{
     EntityBase, attributes::send_attribute_updates_for_living, living::LivingEntity as CoreLiving,
 };
 use windy_server_data::{
-    data_component_impl::EquipmentSlot as InternalEquipmentSlot, effect::StatusEffect,
-    entity::EntityPose, status_effect::EffectType,
+    data_component_impl::EquipmentSlot as InternalEquipmentSlot, entity::EntityPose,
 };
 use windy_server_macros::api;
-use ref_cast::RefCast;
-use std::sync::{Arc, atomic::Ordering};
 
 pub const API_INTERFACE: &str = "world";
 
@@ -25,7 +24,7 @@ pub type TextComponent = windy_server_util::text::TextComponent;
 
 #[api(import = "attributes")]
 pub type Attribute = crate::item_stack::Attribute;
-#[api(import = "attributes")]
+#[api(structural, import = "attributes")]
 pub type AttributeModifier = windy_server_core::entity::attributes::Modifier;
 #[api(import = "damage-types")]
 pub type DamageType = windy_server_data::damage::DamageType;
@@ -287,12 +286,19 @@ impl LivingEntityHandle {
                 .entity_equipment
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let slots_to_clear: Vec<(InternalEquipmentSlot, windy_server_data::item_stack::ItemStack)> =
-                equipment
-                    .equipment
-                    .drain()
-                    .map(|(slot, _)| (slot, windy_server_data::item_stack::ItemStack::EMPTY.clone()))
-                    .collect();
+            let slots_to_clear: Vec<(
+                InternalEquipmentSlot,
+                windy_server_data::item_stack::ItemStack,
+            )> = equipment
+                .equipment
+                .drain()
+                .map(|(slot, _)| {
+                    (
+                        slot,
+                        windy_server_data::item_stack::ItemStack::EMPTY.clone(),
+                    )
+                })
+                .collect();
             drop(equipment);
 
             living.send_equipment_changes(&slots_to_clear);
@@ -302,12 +308,8 @@ impl LivingEntityHandle {
     /// Gives a status effect to this living entity.
     #[api(blocking)]
     pub fn add_effect(&self, effect: StatusEffectInstance) {
-        let effect_type: EffectType = effect.effect_type.into();
-        let Some(status_effect) = StatusEffect::from_name(effect_type.to_name()) else {
-            return;
-        };
         let effect = windy_server_data::potion::Effect {
-            effect_type: status_effect,
+            effect_type: effect.effect_type.effect(),
             duration: effect.duration as i32,
             amplifier: effect.amplifier,
             ambient: effect.ambient,
@@ -323,34 +325,24 @@ impl LivingEntityHandle {
     /// Removes a status effect from this living entity. Returns true if an effect was removed.
     #[must_use]
     pub fn remove_effect(&self, effect: StatusEffectType) -> bool {
-        let effect_type: EffectType = effect.into();
-        let Some(status_effect) = StatusEffect::from_name(effect_type.to_name()) else {
-            return false;
-        };
         self.0
             .get_living_entity()
-            .is_some_and(|living| living.remove_effect(status_effect))
+            .is_some_and(|living| living.remove_effect(effect.effect()))
     }
 
     /// Checks if this living entity currently has the specified status effect.
     #[must_use]
     pub fn has_effect(&self, effect: StatusEffectType) -> bool {
-        let effect_type: EffectType = effect.into();
-        let Some(status_effect) = StatusEffect::from_name(effect_type.to_name()) else {
-            return false;
-        };
         self.0
             .get_living_entity()
-            .is_some_and(|living| living.has_effect(status_effect))
+            .is_some_and(|living| living.has_effect(effect.effect()))
     }
 
     /// Gets the active instance of the specified status effect on this living entity, if present.
     #[must_use]
     pub fn get_effect(&self, effect: StatusEffectType) -> Option<StatusEffectInstance> {
-        let effect_type: EffectType = effect.into();
-        let status_effect = StatusEffect::from_name(effect_type.to_name())?;
         let living = self.0.get_living_entity()?;
-        let eff = living.get_effect(status_effect)?;
+        let eff = living.get_effect(effect.effect())?;
         StatusEffectInstance::try_from(&eff).ok()
     }
 

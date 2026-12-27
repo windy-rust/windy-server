@@ -11,6 +11,12 @@ use crate::{
     world_living::EquipmentSlot,
 };
 use bytes::Bytes;
+use ref_cast::RefCast;
+use std::{
+    collections::HashMap,
+    str::FromStr,
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering},
+};
 use windy_server_core::{
     entity::{
         EntityBase,
@@ -37,10 +43,8 @@ use windy_server_core::{
 };
 use windy_server_data::{
     data_component_impl::EquipmentSlot as InternalEquipmentSlot,
-    effect::StatusEffect,
     item_stack::{DamageResult, ItemStack as CoreItemStack},
     potion::Effect,
-    status_effect::EffectType,
 };
 use windy_server_inventory::{
     Clearable, Inventory as CoreInventory,
@@ -87,12 +91,6 @@ use windy_server_protocol::{
 use windy_server_util::{
     math::{experience::points_in_level, position::BlockPos as InternalBlockPos, vector3::Vector3},
     translation::Locale,
-};
-use ref_cast::RefCast;
-use std::{
-    collections::HashMap,
-    str::FromStr,
-    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::Ordering},
 };
 
 pub const API_SINCE: &str = "0.1.0";
@@ -2038,12 +2036,8 @@ impl Player {
     /// Gives a status effect to the player.
     #[api(blocking)]
     pub fn add_effect(&self, effect: StatusEffectInstance) {
-        let effect_type: EffectType = effect.effect_type.into();
-        let Some(status_effect) = StatusEffect::from_name(effect_type.to_name()) else {
-            return;
-        };
         let effect = Effect {
-            effect_type: status_effect,
+            effect_type: effect.effect_type.effect(),
             duration: effect.duration as i32,
             amplifier: effect.amplifier,
             ambient: effect.ambient,
@@ -2056,10 +2050,7 @@ impl Player {
 
     /// Removes a status effect from the player.
     pub fn remove_effect(&self, effect: StatusEffectType) {
-        let effect_type: EffectType = effect.into();
-        if let Some(status_effect) = StatusEffect::from_name(effect_type.to_name()) {
-            self.0.remove_effect(status_effect);
-        }
+        self.0.remove_effect(effect.effect());
     }
 
     /// Clears all active status effects from the player.
@@ -2070,17 +2061,13 @@ impl Player {
     /// Checks if a status effect is currently applied to the player.
     #[must_use]
     pub fn has_effect(&self, effect: StatusEffectType) -> bool {
-        let effect_type: EffectType = effect.into();
-        StatusEffect::from_name(effect_type.to_name())
-            .is_some_and(|status_effect| self.0.has_effect(status_effect))
+        self.0.has_effect(effect.effect())
     }
 
     /// Returns the status effect instance applied to the player, if any.
     #[must_use]
     pub fn get_effect(&self, effect: StatusEffectType) -> Option<StatusEffectInstance> {
-        let effect_type: EffectType = effect.into();
-        let status_effect = StatusEffect::from_name(effect_type.to_name())?;
-        let active = self.0.get_effect(status_effect)?;
+        let active = self.0.get_effect(effect.effect())?;
         StatusEffectInstance::try_from(&active).ok()
     }
 
@@ -2956,11 +2943,9 @@ impl Player {
             return false;
         };
         let guard = lock_ignore_poison(&self.0.advancements);
-        guard
-            .progress
-            .map
-            .get(advancement)
-            .is_some_and(windy_server_core::entity::player::advancement::AdvancementProgress::is_done)
+        guard.progress.map.get(advancement).is_some_and(
+            windy_server_core::entity::player::advancement::AdvancementProgress::is_done,
+        )
     }
 
     /// Returns a list of all advancement IDs completed by this player.

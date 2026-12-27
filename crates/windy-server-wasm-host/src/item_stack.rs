@@ -1,9 +1,6 @@
 use super::common::WitNbtTree;
-use crate::pumpkin::plugin::attributes::{
-    Attribute as WitAttribute, AttributeModifier as WitAttributeModifier,
-};
+use crate::pumpkin::plugin::attributes::Attribute as WitAttribute;
 use crate::pumpkin::plugin::enchantments::Enchantment as WitEnchantment;
-use windy_server_core::entity::attributes::Modifier;
 use windy_server_data::{Enchantment, attributes::Attributes};
 use windy_server_nbt::tag::NbtTag;
 use windy_server_plugin_host::common::NbtTree;
@@ -37,25 +34,5 @@ impl From<&'static Attributes> for WitAttribute {
     fn from(value: &'static Attributes) -> Self {
         // SAFETY: The WIT enum is generated in internal ID order.
         unsafe { std::mem::transmute(value.id) }
-    }
-}
-
-impl From<WitAttributeModifier> for Modifier {
-    fn from(value: WitAttributeModifier) -> Self {
-        Self {
-            id: value.id,
-            amount: value.amount,
-            operation: value.operation.into(),
-        }
-    }
-}
-
-impl From<Modifier> for WitAttributeModifier {
-    fn from(value: Modifier) -> Self {
-        Self {
-            id: value.id,
-            amount: value.amount,
-            operation: value.operation.into(),
-        }
     }
 }
