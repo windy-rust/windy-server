@@ -1,6 +1,6 @@
 # windy-server
 
-A Minecraft server written in Rust for Java and Bedrock clients. This fork is based on [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin).
+A Minecraft server written in Rust for Java and Bedrock clients.
 
 ## Run from source
 
@@ -30,6 +30,6 @@ See [integration testing](INTEGRATION_TESTING.md) for GameTests. The plugin WIT 
 
 ## Attribution and license
 
-Based on the work of the Pumpkin contributors. Modified on 2026-12-27 for windy-server, including package names, commands, configuration, console output and container builds. The original account linking and sponsorship integrations were removed.
+This fork builds on the work of the [original contributors](https://api.github.com/repositories/834966974/contributors). On 2026-12-27, windy-server changed the package names, commands, configuration, console output and container builds. It also removed account linking and sponsorship integrations.
 
 The server is licensed under [GPL-3.0-only](LICENSE). See [asset notices and plugin licenses](assets/NOTICE.md) for exceptions and third-party credits.

@@ -172,5 +172,5 @@ report.xml
 *.pem
 *.key
 *.der
-pumpkin.toml
-.pumpkin-server-id
+.*-server-id
+.windy-server/

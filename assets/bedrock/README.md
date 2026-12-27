@@ -7,13 +7,13 @@ This directory contains a number of different data files used to help support co
     - Provides a listing of all blocks and block states that exist in Bedrock. Used to build a mapping from Java block states to Bedrock ones by matching (string) identifiers and data components.
 - `recipes.json.gz`
     - minified and gzip-compressed from [CloudburstMC/Data's 26.70 dump](https://github.com/CloudburstMC/Data) `recipes.json` (mined from BDS).
-    - Validated and converted by `pumpkin-codegen` into the static `CCraftingData` wire sections and stonecutter lookup table.
+    - Validated and converted by `windy-server-codegen` into the static `CCraftingData` wire sections and stonecutter lookup table.
 - `jigsaw_structure_data.nbt`
     - downloaded from [CloudburstMC/Data's 26.70 dump](https://github.com/CloudburstMC/Data) `jigsaw_structure_data.nbt` (gzip-compressed BDS jigsaw rules, processors, structure sets, and template pools).
-    - Validated and converted by `pumpkin-codegen` into the static `CJigsawStructureData` Bedrock network NBT payload.
+    - Validated and converted by `windy-server-codegen` into the static `CJigsawStructureData` Bedrock network NBT payload.
 - `voxel_shapes.json.gz`
     - minified and gzip-compressed from [CloudburstMC/Data's 26.70 dump](https://github.com/CloudburstMC/Data) `voxel_shapes.json` (mined from BDS).
-    - Validated and converted by `pumpkin-codegen` into the static `CVoxelShapes` wire payload.
+    - Validated and converted by `windy-server-codegen` into the static `CVoxelShapes` wire payload.
 - `blocks.nbt`
     - downloaded from [GeyserMC/mappings for Java 26.4 and Bedrock 26.70](https://github.com/GeyserMC/mappings/blob/0afe151e8c522329af5b15b737a4dc11481f6b0d/blocks.nbt)
     - Defines the exact Bedrock block identifier and property mappings for every Java Edition block state ID. Used in code generation to translate Java block states to Bedrock counterparts.
@@ -34,7 +34,7 @@ This directory contains a number of different data files used to help support co
 - `biome_definitions.nbt`
     - downloaded from [altayofficial/BedrockData](https://github.com/altayofficial/BedrockData/blob/a61264ee7c7e1efc871bfb3c452b3edf4f08bc70/biome_definitions.nbt)
     - Contains the gzip-compressed vanilla biome registry extracted from Bedrock Dedicated Server 1.26.70
-    - Validated and converted by `pumpkin-codegen` into the static `BiomeDefinitionList` wire payload used during Bedrock world initialization.
+    - Validated and converted by `windy-server-codegen` into the static `BiomeDefinitionList` wire payload used during Bedrock world initialization.
 - `player_geometry.json`
     - adapted from [GeyserMC/Geyser](https://github.com/GeyserMC/Geyser/blob/master/core/src/main/resources/bedrock/geometries/geo.json) (MIT License)
     - Provides valid standard wide and slim Bedrock player geometry for Java Edition player skins.
