@@ -1,35 +1,9 @@
-# windy-server
+# windy-server 0.3.1+26.4.1-26.70
 
-A Minecraft server written in Rust for Java and Bedrock clients. This fork is based on [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin).
+Windows x64 and Linux x64 build of [Pumpkin 0.3.1+26.4.1-26.70](https://github.com/Pumpkin-MC/Pumpkin/commit/07c5eb107981e8d8128d55bffa96ed9d1b480b6d), adapted for windy-server on 2026-12-27. The server name, configuration, commands and build paths have changed. The original source is licensed under [GPL-3.0-only](LICENSE). See the included notices for third-party components.
 
-## Run from source
-
-Install stable Rust 1.97 or newer, a C/C++ toolchain and CMake. The first build downloads the Minecraft 26.4.1 data pack from Mojang. For a local server JAR, set `WINDY_SERVER_MINECRAFT_SERVER_JAR` to its path.
+Build from source with stable Rust, CMake and a C/C++ toolchain.
 
 ```sh
-cargo run --locked --release -p windy-server -- --init-settings
-cargo run --locked --release -p windy-server
+cargo build --locked --release -p windy-server --bin windy-server
 ```
-
-The first command creates `windy-server.toml` in the working directory. Review the settings before starting the server. Telemetry is disabled by default. If migrating from an existing installation, back up the world and copy your configuration to the new filename. Check the telemetry section and update command permissions to use the `windy-server:` namespace.
-
-Use `/windy-server` or `/version` to see the running version. The release binary is in `target/release/`.
-
-## Docker
-
-Run `docker compose up --build` to compile and start the server. Make the mounted `./data` directory writable by UID and GID 2613. The Compose file exposes TCP 25565 and TCP/UDP 19132.
-
-## Development
-
-```sh
-cargo check --locked --workspace --all-targets
-cargo test --locked -p windy-server-config -p windy-server-util --lib
-```
-
-See [integration testing](INTEGRATION_TESTING.md) for GameTests. The plugin WIT namespace and C interface names retain their upstream identifiers for compatibility.
-
-## Attribution and license
-
-Based on the work of the Pumpkin contributors. Modified on 2026-12-27 for windy-server, including package names, commands, configuration, console output and container builds. The original account linking and sponsorship integrations were removed.
-
-The server is licensed under [GPL-3.0-only](LICENSE). See [asset notices and plugin licenses](assets/NOTICE.md) for exceptions and third-party credits.

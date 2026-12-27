@@ -22,6 +22,12 @@ use crate::{
 use arc_swap::ArcSwap;
 use crossbeam::queue::SegQueue;
 use dashmap::{DashMap, Entry};
+use windy_server_config::{chunk::ChunkConfig, lighting::LightingEngineConfig, world::LevelConfig};
+use windy_server_data::biome::Biome;
+use windy_server_data::dimension::Dimension;
+use windy_server_data::{Block, BlockStateId, block_properties::has_random_ticks, fluid::Fluid};
+use windy_server_util::math::{position::BlockPos, vector2::Vector2};
+use windy_server_util::world_seed::Seed;
 use rustc_hash::{FxBuildHasher, FxHashSet};
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
@@ -34,12 +40,6 @@ use std::{
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, trace, warn};
-use windy_server_config::{chunk::ChunkConfig, lighting::LightingEngineConfig, world::LevelConfig};
-use windy_server_data::biome::Biome;
-use windy_server_data::dimension::Dimension;
-use windy_server_data::{Block, BlockStateId, block_properties::has_random_ticks, fluid::Fluid};
-use windy_server_util::math::{position::BlockPos, vector2::Vector2};
-use windy_server_util::world_seed::Seed;
 // use tokio::runtime::Handle;
 use tokio::{
     select,
@@ -1492,7 +1492,7 @@ impl Level {
         }
     }
 
-    pub fn read_chunk_sync<R, F: FnOnce(&SyncChunk) -> R>(
+    pub fn read_chunk_sync<R, F: Fn(&SyncChunk) -> R>(
         &self,
         coordinates: &Vector2<i32>,
         f: F,
@@ -1784,9 +1784,9 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::TempDir;
     use windy_server_config::world::LevelConfig;
     use windy_server_nbt::compound::NbtCompound;
+    use tempfile::TempDir;
 
     #[tokio::test]
     async fn unload_hold_defers_every_unload_until_dropped() {

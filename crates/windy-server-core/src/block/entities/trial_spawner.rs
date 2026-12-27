@@ -4,9 +4,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use rand::RngExt;
-use rand::seq::IndexedRandom;
-use uuid::Uuid;
 use windy_server_data::block_properties::{Facing, TrialSpawnerLikeProperties, TrialSpawnerState};
 use windy_server_data::effect::StatusEffect;
 use windy_server_data::entity::EntityType;
@@ -22,6 +19,9 @@ use windy_server_util::Difficulty;
 use windy_server_util::math::position::BlockPos;
 use windy_server_util::math::vector3::Vector3;
 use windy_server_world::chunk::io::Dirtiable;
+use rand::RngExt;
+use rand::seq::IndexedRandom;
+use uuid::Uuid;
 
 use super::{BlockEntity, spawn_data::SpawnData};
 use crate::block::blocks::redstone::dispenser::DispenserBlock;
@@ -51,44 +51,42 @@ impl TrialSpawnerFlameParticle {
     }
 }
 
-/// Player detector strategies for trial spawners and vaults.
+/// Player detector strategies for the trial spawner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PlayerDetector {
     #[default]
     NoCreativePlayers,
-    IncludingCreativePlayers,
     Sheep,
 }
 
 impl PlayerDetector {
     #[must_use]
     pub fn detect(&self, world: &World, spawner_pos: BlockPos, range: i32) -> Vec<Uuid> {
-        self.detect_players(world, spawner_pos, f64::from(range), false)
+        self.detect_players(world, spawner_pos, range, false)
     }
 
-    pub(super) fn detect_players(
+    fn detect_players(
         self,
         world: &World,
         spawner_pos: BlockPos,
-        range: f64,
+        range: i32,
         require_line_of_sight: bool,
     ) -> Vec<Uuid> {
         let center = spawner_pos.to_centered_f64();
-        let max_dist_sq = range.powi(2);
+        let max_dist_sq = f64::from(range).powi(2);
         let can_see_spawner = |eye_pos| {
             !require_line_of_sight || TrialSpawner::in_line_of_sight(world, center, eye_pos)
         };
 
         match self {
-            Self::NoCreativePlayers | Self::IncludingCreativePlayers => {
+            Self::NoCreativePlayers => {
                 let players = world.players.load();
                 players
                     .iter()
                     .filter_map(|player| {
                         let mode = player.gamemode.load();
-                        if mode == windy_server_util::GameMode::Spectator
-                            || (self == Self::NoCreativePlayers
-                                && mode == windy_server_util::GameMode::Creative)
+                        if mode == windy_server_util::GameMode::Creative
+                            || mode == windy_server_util::GameMode::Spectator
                         {
                             return None;
                         }
@@ -803,9 +801,9 @@ impl TrialSpawner {
         }
 
         let range = self.config.required_player_range;
-        let visible_players =
-            self.player_detector
-                .detect_players(world, spawner_pos, f64::from(range), true);
+        let visible_players = self
+            .player_detector
+            .detect_players(world, spawner_pos, range, true);
         let mut became_ominous = false;
 
         if !self.is_ominous {

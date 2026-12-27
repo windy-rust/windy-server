@@ -224,9 +224,10 @@ pub(super) fn generate_with_random(
     rng: &mut impl RandomImpl,
     params: &LootContextParameters<'_>,
 ) -> Vec<ItemStack> {
-    let has_silk_touch = params.tool.as_ref().is_some_and(|tool| {
-        tool.get_enchantment_level(&windy_server_data::Enchantment::SILK_TOUCH) > 0
-    });
+    let has_silk_touch = params
+        .tool
+        .as_ref()
+        .is_some_and(|tool| tool.get_enchantment_level(&windy_server_data::Enchantment::SILK_TOUCH) > 0);
     let has_shears = params
         .tool
         .as_ref()
@@ -649,9 +650,7 @@ impl<R: RandomImpl> Generator<'_, '_, R> {
                         skip_existing_chunks: _,
                     } => {
                         use windy_server_data::data_component::DataComponent;
-                        use windy_server_data::data_component_impl::{
-                            DataComponentImpl, MapIdImpl,
-                        };
+                        use windy_server_data::data_component_impl::{DataComponentImpl, MapIdImpl};
                         use windy_server_data::map_decoration::MapDecorationType;
                         use windy_server_util::math::position::BlockPos;
 
@@ -898,7 +897,7 @@ impl<R: RandomImpl> Generator<'_, '_, R> {
                         }
                         let enc =
                             candidates[self.rng.next_bounded_i32(candidates.len() as i32) as usize];
-                        let level = self.between(1, enc.max_level);
+                        let level = 1 + self.rng.next_bounded_i32(enc.max_level.max(1));
                         apply_loot_enchantment(&mut stack, enc, level, false);
                     }
                     LootFunctionKind::EnchantWithLevels { levels, options } => {
@@ -925,7 +924,7 @@ impl<R: RandomImpl> Generator<'_, '_, R> {
                         let mut available: Vec<(&'static windy_server_data::Enchantment, i32)> =
                             resolve_enchantment_options(&options)
                                 .into_iter()
-                                .filter(|enc| is_book || enc.is_primary_item(stack.item))
+                                .filter(|enc| is_book || enc.can_enchant(stack.item))
                                 .filter_map(|enc| {
                                     (1..=enc.max_level)
                                         .rev()
@@ -970,8 +969,7 @@ impl<R: RandomImpl> Generator<'_, '_, R> {
                     }
                     LootFunctionKind::SetEnchantments { enchantments, add } => {
                         for (name, level_provider) in enchantments.iter() {
-                            let Some(enc) =
-                                windy_server_data::Enchantment::from_name(name.as_ref())
+                            let Some(enc) = windy_server_data::Enchantment::from_name(name.as_ref())
                             else {
                                 continue;
                             };

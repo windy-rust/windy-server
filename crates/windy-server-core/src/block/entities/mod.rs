@@ -438,9 +438,7 @@ impl ContainerMetadata {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
-            stack.set_data_component(windy_server_data::data_component_impl::CustomNameImpl {
-                name,
-            });
+            stack.set_data_component(windy_server_data::data_component_impl::CustomNameImpl { name });
         }
     }
 
@@ -773,13 +771,11 @@ mod test {
     use super::{
         BlockEntity, block_entity_from_nbt, create_block_entity, furnace::FurnaceBlockEntity,
     };
-    use std::sync::Arc;
-    use windy_server_data::{
-        block_properties::BLOCK_ENTITY_TYPES, item::Item, item_stack::ItemStack,
-    };
+    use windy_server_data::{block_properties::BLOCK_ENTITY_TYPES, item::Item, item_stack::ItemStack};
     use windy_server_inventory::Inventory;
     use windy_server_nbt::compound::NbtCompound;
     use windy_server_util::math::position::BlockPos;
+    use std::sync::Arc;
 
     /// A loaded block entity is serialized back into its chunk with
     /// `write_internal`, so whatever it holds has to survive that round trip or
@@ -918,7 +914,6 @@ mod test {
             "jukebox",
             "mob_spawner",
             "trial_spawner",
-            "vault",
             "potent_sulfur",
             "sculk_sensor",
             "calibrated_sculk_sensor",

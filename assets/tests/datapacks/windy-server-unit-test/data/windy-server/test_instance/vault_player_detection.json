@@ -1,8 +1,0 @@
-{
-  "type": "minecraft:function",
-  "environment": "minecraft:default",
-  "structure": "minecraft:empty",
-  "function": "windy-server:vault_player_detection",
-  "max_ticks": 120,
-  "setup_ticks": 0
-}

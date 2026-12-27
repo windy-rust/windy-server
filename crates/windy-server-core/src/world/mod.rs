@@ -9,11 +9,6 @@ use crate::block::entities::{BlockEntity, block_entity_from_nbt};
 use crate::world::redstone::moving_blocks::MovingBlocks;
 use crossbeam::channel::Receiver;
 use dashmap::DashMap;
-use rayon::prelude::*;
-use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Arc, RwLock, Weak};
-use std::{collections::HashMap, sync::atomic::Ordering};
-use tracing::{debug, error, info, trace, warn};
 use windy_server_data::chunk::Biome;
 use windy_server_data::item::{BedrockItem, BedrockItemVersion};
 use windy_server_data::packet::CURRENT_MC_VERSION;
@@ -29,6 +24,11 @@ use windy_server_world::generation::proto_chunk::GenerationCache;
 use windy_server_world::poi::{PoiStorage, SectionPos};
 use windy_server_world::tick::OrderedTick;
 use windy_server_world::world_info::data_files::{read_forced_chunks, read_raids};
+use rayon::prelude::*;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, RwLock, Weak};
+use std::{collections::HashMap, sync::atomic::Ordering};
+use tracing::{debug, error, info, trace, warn};
 
 pub mod chunks;
 pub use chunks::{chunker, generation_cache};
@@ -89,10 +89,6 @@ pub use explosion::{
     BlockInteraction, DefaultExplosionDamageCalculator, Explosion, ExplosionDamageCalculator,
     ExplosionInteraction, SimpleExplosionDamageCalculator,
 };
-use rand::rng;
-use rand::seq::{IndexedRandom, SliceRandom};
-use scoreboard::Scoreboard;
-use time::LevelTime;
 use windy_server_config::BasicConfiguration;
 use windy_server_data::block_properties::is_air;
 use windy_server_data::block_rotation::{Mirror, Rotation};
@@ -169,6 +165,10 @@ use windy_server_world::{
     tick::{TickPriority, order},
 };
 pub use windy_server_world::{world::BlockFlags, world_info::LevelData};
+use rand::rng;
+use rand::seq::{IndexedRandom, SliceRandom};
+use scoreboard::Scoreboard;
+use time::LevelTime;
 
 pub mod block_placer;
 pub mod border;
@@ -188,9 +188,9 @@ pub use windy_server_data::environment_attribute::{Activity, MoonPhase};
 use crate::plugin::api::events::player::player_teleport::TeleportCause;
 use crate::world::natural_spawner::{SpawnState, spawn_for_chunk};
 use crate::world::players::player_touch::{pickup_body, touch_entities};
+use windy_server_world::chunk::ChunkHeightmapType;
 use uuid::Uuid;
 use weather::Weather;
-use windy_server_world::chunk::ChunkHeightmapType;
 
 pub(crate) const MAX_LIGHT_LEVEL: u8 = 15;
 pub(crate) const POI_TYPE_TEST_INSTANCE: &str = "minecraft:test_instance";
@@ -297,11 +297,10 @@ fn read_custom_data(level: &Level) -> NbtCompound {
         .root_folder
         .join("pumpkin_custom_data.nbt");
     if let Ok(bytes) = std::fs::read(path)
-        && let Ok(nbt) = windy_server_nbt::Nbt::read_unnamed(
-            &mut windy_server_nbt::deserializer::NbtReadHelperJava::new(&mut std::io::Cursor::new(
-                bytes,
-            )),
-        )
+        && let Ok(nbt) =
+            windy_server_nbt::Nbt::read_unnamed(&mut windy_server_nbt::deserializer::NbtReadHelperJava::new(
+                &mut std::io::Cursor::new(bytes),
+            ))
     {
         nbt.root_tag
     } else {
@@ -4899,7 +4898,7 @@ impl World {
         location: BlockPos,
         progress: BlockBreakingProgress,
     ) {
-        let chunk_pos = location.chunk_position(); // windy-server's BlockPos already has this method
+        let chunk_pos = location.chunk_position(); // pumpkin's BlockPos already has this method
         let (stage, bedrock_event) = match progress {
             BlockBreakingProgress::Start { stage, speed } => (
                 stage,
@@ -5010,7 +5009,7 @@ impl World {
         position: &BlockPos,
         block_state_id: BlockStateId,
         flags: BlockFlags,
-        condition: impl FnOnce(BlockStateId) -> bool,
+        condition: impl Fn(BlockStateId) -> bool,
     ) -> Option<BlockStateId> {
         if !self.is_in_build_limit(*position) {
             return None;
@@ -5051,7 +5050,7 @@ impl World {
         &self,
         position: &BlockPos,
         block_state_id: BlockStateId,
-        condition: impl FnOnce(BlockStateId) -> bool,
+        condition: impl Fn(BlockStateId) -> bool,
     ) -> Option<BlockChange> {
         self.write_block_state_checked(position, block_state_id, condition, |_| true)
     }
@@ -5060,7 +5059,7 @@ impl World {
         &self,
         position: &BlockPos,
         block_state_id: BlockStateId,
-        condition: impl FnOnce(BlockStateId) -> bool,
+        condition: impl Fn(BlockStateId) -> bool,
         matches_heart: impl Fn(Option<&Arc<dyn BlockEntity>>) -> bool,
     ) -> Option<BlockChange> {
         let (chunk_coordinate, relative) = position.chunk_and_chunk_relative_position();
@@ -5248,13 +5247,6 @@ impl World {
                 crate::block::entities::create_block_entity_for_state(block_state_id, *position)
         {
             self.add_block_entity(entity);
-        }
-
-        if !is_new_block && new_block == &Block::CREAKING_HEART {
-            self.level
-                .read_chunk_sync(&position.chunk_position(), |chunk| {
-                    self.refresh_heart_ticker(chunk, *position);
-                });
         }
 
         // Level.java setBlock
@@ -6450,18 +6442,9 @@ impl World {
                 .insert(*block_pos, custom_data.clone());
         }
         live.insert(*block_pos, entity.clone());
-        let heart = entity
-            .as_any()
-            .is::<crate::block::entities::creaking_heart::CreakingHeartBlockEntity>();
-        if !heart {
-            self.track_ticking_block_entity(chunk_pos, *block_pos, &entity);
-        }
+        self.track_ticking_block_entity(chunk_pos, *block_pos, &entity);
         // MovingBlocks::tick holds the order lock while it reads block_entities.
         drop(live);
-        drop(pending);
-        if heart {
-            self.refresh_heart_ticker(chunk, *block_pos);
-        }
         if MovingBlocks::is_moving_block(entity.as_ref()) {
             self.moving_blocks.track_restored(*block_pos);
         }
@@ -6542,12 +6525,11 @@ impl World {
         chunk_data_nbt: Option<&NbtCompound>,
     ) -> Option<NbtCompound> {
         let chunk_data_nbt = chunk_data_nbt?;
-        // Spawner and vault client tags omit persistent server data.
+        // Spawner client tags omit the potentials and other persistent configuration.
         if matches!(
             block_entity.resource_location(),
             crate::block::entities::mob_spawner::MobSpawnerBlockEntity::ID
                 | crate::block::entities::trial_spawner::TrialSpawnerBlockEntity::ID
-                | crate::block::entities::vault::VaultBlockEntity::ID
         ) {
             return Some(block_entity_nbt(block_entity));
         }
@@ -6566,37 +6548,6 @@ impl World {
             }
         }
         Some(full_nbt)
-    }
-
-    fn refresh_heart_ticker(&self, chunk: &ChunkData, pos: BlockPos) {
-        use windy_server_data::block_properties::{
-            CreakingHeartLikeProperties, CreakingHeartState,
-        };
-
-        // Keep the same lock order as block replacement: section, live entities, tickers.
-        chunk.section.with_blocks(|sections| {
-            let y = (pos.0.y - chunk.section.min_y) as usize;
-            let Some(section) = sections.get(y / windy_server_world::chunk::CHUNK_WIDTH) else {
-                return;
-            };
-            let local = pos.section_relative_position();
-            let state = section.get(local.x as usize, local.y as usize, local.z as usize);
-            if state.to_block() != &Block::CREAKING_HEART {
-                return;
-            }
-            let chunk_pos = pos.chunk_position();
-            if let Some(live) = self.block_entities.get(&chunk_pos)
-                && let Some(entity) = live.get(&pos)
-            {
-                if CreakingHeartLikeProperties::from_state_id(state).creaking_heart_state
-                    == CreakingHeartState::Uprooted
-                {
-                    self.untrack_ticking_block_entity(chunk_pos, &pos);
-                } else {
-                    self.track_ticking_block_entity(chunk_pos, pos, entity);
-                }
-            }
-        });
     }
 
     fn track_ticking_block_entity(
@@ -6658,17 +6609,9 @@ impl World {
         // Track after the insert: the moving block tick drops tracked positions it can't find.
         let moving = MovingBlocks::is_moving_block(block_entity.as_ref());
         let mut live = self.block_entities.entry(chunk_pos).or_default();
-        let heart = state.id.to_block() == &Block::CREAKING_HEART;
-        if !heart {
-            self.track_ticking_block_entity(chunk_pos, block_pos, &block_entity);
-        }
+        self.track_ticking_block_entity(chunk_pos, block_pos, &block_entity);
         live.insert(block_pos, block_entity);
         drop(live);
-        if heart {
-            self.level.read_chunk_sync(&chunk_pos, |chunk| {
-                self.refresh_heart_ticker(chunk, block_pos);
-            });
-        }
         if moving {
             self.moving_blocks.track(block_pos);
         }
@@ -7116,9 +7059,8 @@ impl World {
         let snapshot = self.snapshot_dragon_fight(save_all_entities).await;
         let folder = self.level.level_folder.dim_folder.clone();
         tokio::task::spawn_blocking(move || {
-            let raids =
-                windy_server_world::world_info::data_files::write_raids(&folder, &raids_data)
-                    .map_err(|err| format!("Failed to save raids: {err}"));
+            let raids = windy_server_world::world_info::data_files::write_raids(&folder, &raids_data)
+                .map_err(|err| format!("Failed to save raids: {err}"));
             if let Some(data) = snapshot? {
                 windy_server_world::world_info::data_files::write_saved_data(
                     &folder,
@@ -7194,12 +7136,7 @@ impl World {
         Ok(())
     }
 
-    pub fn set_custom_data(
-        &self,
-        namespace: &str,
-        key: &str,
-        value: windy_server_nbt::tag::NbtTag,
-    ) {
+    pub fn set_custom_data(&self, namespace: &str, key: &str, value: windy_server_nbt::tag::NbtTag) {
         let mut custom_data = self
             .custom_data
             .lock()
@@ -7221,11 +7158,7 @@ impl World {
         );
     }
 
-    pub fn get_custom_data(
-        &self,
-        namespace: &str,
-        key: &str,
-    ) -> Option<windy_server_nbt::tag::NbtTag> {
+    pub fn get_custom_data(&self, namespace: &str, key: &str) -> Option<windy_server_nbt::tag::NbtTag> {
         let custom_data = self
             .custom_data
             .lock()
@@ -7383,9 +7316,8 @@ fn bedrock_block_breaking_rate(speed: f32) -> i32 {
 /// Fixed radius-8 spawning footprint around every player that loads chunks,
 /// independent of simulation distance.
 fn natural_spawn_chunk_count(player_chunks: impl Iterator<Item = Vector2<i32>>) -> i32 {
-    let offsets = windy_server_data::chunk_view_lut::get_chebyshev_square(
-        natural_spawner::SPAWN_DISTANCE_CHUNK,
-    );
+    let offsets =
+        windy_server_data::chunk_view_lut::get_chebyshev_square(natural_spawner::SPAWN_DISTANCE_CHUNK);
     let mut chunks = FxHashSet::default();
     for center in player_chunks {
         for &(dx, dz) in offsets {
