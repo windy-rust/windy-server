@@ -37,6 +37,8 @@ use windy_server_util::text::{
 use std::time::Instant;
 use tracing::{debug, info, warn};
 
+mod banner;
+
 const CARGO_PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 static MAIN_THREAD: OnceLock<ThreadId> = OnceLock::new();
@@ -72,6 +74,8 @@ async fn main() {
     let vanilla_data = VanillaData::load();
 
     windy_server::init_logger(&config.advanced);
+
+    let banner_shown = banner::try_print(&config.advanced.logging);
 
     info!(
         "{}",
@@ -112,7 +116,9 @@ async fn main() {
             "windy-server is running an unoptimized debug build. Do not use this build for performance testing; run `cargo run --release` or use a release binary."
         );
     }
-    print_support_links_and_warning();
+    if !banner_shown {
+        print_support_links_and_warning();
+    }
 
     tokio::spawn(async {
         if let Err(err) = setup_sighandler().await {
