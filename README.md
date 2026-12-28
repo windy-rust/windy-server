@@ -58,9 +58,3 @@ Type `version` in the server console to check the build. Use `stop` to save the 
 ## Contributing
 
 Start with the [build guide](docs/en/development.md) and [GameTest examples](INTEGRATION_TESTING.md). For a [bug report](https://github.com/windy-rust/windy-server/issues/new), include the build, client edition and version, steps to reproduce, and the relevant log lines. Remove private data first.
-
-## License and credits
-
-[GPL-3.0-only](LICENSE) · [Asset notices and plugin licenses](assets/NOTICE.md) · [Original contributors](https://api.github.com/repositories/834966974/contributors)
-
-On 2026-12-27, this fork changed package names, commands, configuration, console output and container builds, and removed account linking and sponsorship integrations. The plugin WIT namespace and C interface names retain their upstream identifiers for compatibility.
