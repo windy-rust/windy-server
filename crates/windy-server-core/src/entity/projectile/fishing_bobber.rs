@@ -43,6 +43,10 @@ impl FishingBobberEntity {
         let mut owner_pos = owner.living_entity.entity.pos.load();
         owner_pos.y += owner.living_entity.entity.get_eye_height() - 0.1;
         entity.set_pos(owner_pos);
+        // Java discards a fishing hook unless its spawn data identifies the angler.
+        entity
+            .data
+            .store(owner.living_entity.entity.entity_id, Ordering::Relaxed);
 
         let wait_ticks = (rand::rng().random_range(100..=600) - time_reduction).max(0);
 
@@ -180,6 +184,7 @@ impl FishingBobberEntity {
         let mut velocity = entity.velocity.load();
         let start_pos = entity.pos.load();
 
+        entity.update_fluid_state(caller);
         if entity.touching_water.load(Ordering::Relaxed) {
             velocity.y += 0.02; // Buoyancy
 
@@ -288,11 +293,13 @@ impl EntityBase for FishingBobberEntity {
             windy_server_protocol::bedrock::client::set_actor_data::SyncedActorDataList::new();
         meta.set(
             windy_server_protocol::bedrock::client::set_actor_data::entity_data_key::OWNER,
-            windy_server_protocol::bedrock::client::set_actor_data::MetadataValue::Int64(i64::from(
-                self.owner
-                    .get(&self.entity.world.load())
-                    .map_or(0, |owner| owner.get_entity().entity_id),
-            )),
+            windy_server_protocol::bedrock::client::set_actor_data::MetadataValue::Int64(
+                i64::from(
+                    self.owner
+                        .get(&self.entity.world.load())
+                        .map_or(0, |owner| owner.get_entity().entity_id),
+                ),
+            ),
         );
         Some(meta)
     }
