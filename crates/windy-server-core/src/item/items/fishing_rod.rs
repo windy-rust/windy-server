@@ -151,7 +151,19 @@ impl ItemBehaviour for FishingRodItem {
         hand: Hand,
     ) {
         let bobber_id = player.fishing_bobber.load(Ordering::Relaxed);
-        if bobber_id == -1 {
+        // A removed hook (e.g. after changing worlds) must not consume the next cast.
+        let has_hook = bobber_id != -1
+            && player
+                .world()
+                .get_entity_by_id(bobber_id)
+                .is_some_and(|hook| {
+                    let entity = hook.get_entity();
+                    !entity.removed.load(Ordering::Relaxed)
+                        && entity.entity_type == &EntityType::FISHING_BOBBER
+                        && entity.data.load(Ordering::Relaxed)
+                            == player.living_entity.entity.entity_id
+                });
+        if !has_hook {
             Self::cast(player, yaw, pitch, hand);
         } else {
             let rod = player.inventory().get_stack_in_hand(hand);

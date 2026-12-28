@@ -109,6 +109,9 @@ impl FishingBobberEntity {
                 / f64::from(std::f32::consts::PI)) as f32,
         );
         entity.update_last_pos();
+        // Keep the first spawn packet valid even before tracker registration.
+        entity.last_sent_pos.store(entity.pos.load());
+        entity.last_sent_velocity.store(velocity);
         // Vanilla `FishingHook.getAddEntityPacket` sends the owner id as spawn data.
         entity.data.store(owner_id, Ordering::Relaxed);
 
@@ -918,7 +921,7 @@ fn throw_setup(yaw: f32, pitch: f32) -> (Vector3<f64>, Vector3<f64>) {
     let y_sin = sin(y_angle);
     let y_cos = cos(y_angle);
     let x_angle = -pitch * DEG_TO_RAD;
-    let x_cos = -cos(x_angle);
+    let x_cos = -cos(x_angle).max(f32::EPSILON);
     let x_sin = sin(x_angle);
 
     let origin = Vector3::new(-f64::from(y_sin) * 0.3, 0.0, -f64::from(y_cos) * 0.3);
@@ -978,6 +981,10 @@ mod tests {
         let owner_id = player.get_entity().entity_id;
         assert_eq!(hook.entity.create_spawn_packet().data.0, owner_id);
         assert_eq!(hook.java_spawn_data().0, owner_id);
+        let spawn = hook.entity.create_spawn_packet();
+        assert_eq!(spawn.position, hook.entity.pos.load());
+        assert_eq!(spawn.velocity.0, hook.entity.velocity.load());
+        assert!(spawn.velocity.0.z > 1.0);
         player.remove().await;
         server.shutdown().await;
         Ok(())
@@ -1006,6 +1013,7 @@ mod tests {
                 &server,
             );
         };
+        player.fishing_bobber.store(i32::MAX, Ordering::Relaxed);
         use_rod(1);
 
         let bobber_id = player.fishing_bobber.load(Ordering::Relaxed);
@@ -1023,6 +1031,10 @@ mod tests {
         );
         let uses = || player.get_stat(StatisticCategory::Used, i32::from(Item::FISHING_ROD.id));
         assert_eq!(uses(), 1);
+        let origin = hook.entity.pos.load();
+        hook.process_tick(hook, &server);
+        assert!(!hook.entity.is_removed());
+        assert!(hook.entity.pos.load().z > origin.z + 0.9);
         use_rod(2);
         assert!(hook.entity.is_removed());
         assert_eq!(uses(), 1);
