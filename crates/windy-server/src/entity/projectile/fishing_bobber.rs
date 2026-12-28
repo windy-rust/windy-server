@@ -28,7 +28,11 @@ impl FishingBobberEntity {
     pub fn new(entity: Entity, owner: &Player) -> Self {
         let mut owner_pos = owner.living_entity.entity.pos.load();
         owner_pos.y += owner.living_entity.entity.get_eye_height() - 0.1;
-        entity.pos.store(owner_pos);
+        entity.set_pos(owner_pos);
+        // Java discards a fishing hook unless its spawn data identifies the angler.
+        entity
+            .data
+            .store(owner.living_entity.entity.entity_id, Ordering::Relaxed);
 
         Self {
             entity,
@@ -117,6 +121,7 @@ impl FishingBobberEntity {
         let mut velocity = entity.velocity.load();
         let start_pos = entity.pos.load();
 
+        entity.update_fluid_state(caller);
         if entity.touching_water.load(Ordering::Relaxed) {
             velocity.y += 0.02; // Buoyancy
 
