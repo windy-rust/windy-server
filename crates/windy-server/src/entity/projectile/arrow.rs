@@ -199,7 +199,10 @@ impl ArrowEntity {
         }
     }
 
-    fn write_item_stack_nbt(item_stack: &ItemStack, nbt: &mut windy_server_nbt::compound::NbtCompound) {
+    fn write_item_stack_nbt(
+        item_stack: &ItemStack,
+        nbt: &mut windy_server_nbt::compound::NbtCompound,
+    ) {
         let mut item = windy_server_nbt::compound::NbtCompound::new();
         item_stack.copy_with_count(1).write_item_stack(&mut item);
         nbt.put_compound("item", item);
@@ -233,8 +236,8 @@ impl ArrowEntity {
 
     #[must_use]
     pub fn get_effect_color(item_stack: &ItemStack) -> i32 {
-        if let Some(pc) =
-            item_stack.get_data_component::<windy_server_data::data_component_impl::PotionContentsImpl>()
+        if let Some(pc) = item_stack
+            .get_data_component::<windy_server_data::data_component_impl::PotionContentsImpl>()
         {
             if let Some(color) = pc.custom_color {
                 return color;
@@ -326,15 +329,19 @@ impl ArrowEntity {
     pub fn set_critical(&self, critical: bool) {
         self.is_critical.store(critical, Ordering::Relaxed);
         let flags = self.get_flags();
-        self.entity
-            .set_synced_data(windy_server_data::tracked_data::abstract_arrow::ID_FLAGS, flags);
+        self.entity.set_synced_data(
+            windy_server_data::tracked_data::abstract_arrow::ID_FLAGS,
+            flags,
+        );
     }
 
     pub fn set_no_physics(&self, no_physics: bool) {
         self.no_physics.store(no_physics, Ordering::Relaxed);
         let flags = self.get_flags();
-        self.entity
-            .set_synced_data(windy_server_data::tracked_data::abstract_arrow::ID_FLAGS, flags);
+        self.entity.set_synced_data(
+            windy_server_data::tracked_data::abstract_arrow::ID_FLAGS,
+            flags,
+        );
     }
 
     #[must_use]
@@ -463,7 +470,10 @@ impl EntityBase for ArrowEntity {
         let in_ground = self.in_ground.load(Ordering::Relaxed);
 
         if entity.entity_type.id == EntityType::SPECTRAL_ARROW.id {
-            entity.set_synced_data(windy_server_data::tracked_data::spectral_arrow::ID_FLAGS, flags);
+            entity.set_synced_data(
+                windy_server_data::tracked_data::spectral_arrow::ID_FLAGS,
+                flags,
+            );
             entity.set_synced_data(
                 windy_server_data::tracked_data::spectral_arrow::PIERCE_LEVEL,
                 pierce,
@@ -481,7 +491,10 @@ impl EntityBase for ArrowEntity {
             entity.set_synced_data(windy_server_data::tracked_data::arrow::ID_FLAGS, flags);
             entity.set_synced_data(windy_server_data::tracked_data::arrow::PIERCE_LEVEL, pierce);
             entity.set_synced_data(windy_server_data::tracked_data::arrow::IN_GROUND, in_ground);
-            entity.set_synced_data(windy_server_data::tracked_data::arrow::ID_EFFECT_COLOR, color);
+            entity.set_synced_data(
+                windy_server_data::tracked_data::arrow::ID_EFFECT_COLOR,
+                color,
+            );
         }
 
         if self.is_on_fire() {
@@ -505,8 +518,11 @@ impl EntityBase for ArrowEntity {
             .write(&mut buf, &version);
         }
         if entity.entity_type.id == EntityType::SPECTRAL_ARROW.id {
-            let _ = Metadata::new(windy_server_data::tracked_data::spectral_arrow::ID_FLAGS, flags)
-                .write(&mut buf, &version);
+            let _ = Metadata::new(
+                windy_server_data::tracked_data::spectral_arrow::ID_FLAGS,
+                flags,
+            )
+            .write(&mut buf, &version);
             let _ = Metadata::new(
                 windy_server_data::tracked_data::spectral_arrow::PIERCE_LEVEL,
                 pierce,
@@ -530,8 +546,11 @@ impl EntityBase for ArrowEntity {
             let _ = Metadata::new(windy_server_data::tracked_data::arrow::IN_GROUND, in_ground)
                 .write(&mut buf, &version);
             if color != -1 {
-                let _ = Metadata::new(windy_server_data::tracked_data::arrow::ID_EFFECT_COLOR, color)
-                    .write(&mut buf, &version);
+                let _ = Metadata::new(
+                    windy_server_data::tracked_data::arrow::ID_EFFECT_COLOR,
+                    color,
+                )
+                .write(&mut buf, &version);
             }
         }
         (!buf.is_empty()).then(|| {
@@ -547,8 +566,8 @@ impl EntityBase for ArrowEntity {
 
         // Fire & Extinguish logic
         let mut fire_ticks = entity.fire_ticks.load(Ordering::Relaxed);
-        let touching_water = entity.touching_water.load(Ordering::Relaxed);
-        let in_water = touching_water || entity.is_in_water();
+        entity.update_fluid_state(caller);
+        let in_water = entity.touching_water.load(Ordering::Relaxed);
         let block_pos = entity.block_pos.load();
         let in_rain = world.is_raining_at(&block_pos);
 
@@ -622,20 +641,35 @@ impl EntityBase for ArrowEntity {
 
         // Arrow is flying
         let start_pos = entity.pos.load();
-        let mut velocity = entity.velocity.load();
-
-        // Apply gravity
-        velocity.y -= Self::GRAVITY;
-
-        // Apply inertia (air resistance or water drag)
-        let inertia = if in_water {
-            Self::WATER_INERTIA
+        let initial = entity.velocity.load();
+        let contact = if in_water {
+            Some(0.0)
         } else {
-            Self::AIR_INERTIA
+            super::water::first_contact(
+                [start_pos.x, start_pos.y, start_pos.z],
+                [initial.x, initial.y, initial.z],
+                |[x, y, z]| {
+                    use windy_server_data::fluid::Fluid;
+                    let pos = windy_server_util::math::position::BlockPos::new(x, y, z);
+                    let (fluid, state) = world.get_fluid_and_fluid_state(&pos);
+                    fluid
+                        .matches_type(&Fluid::WATER)
+                        .then(|| f64::from(world.get_fluid_height(&pos, fluid, &state)))
+                },
+            )
         };
-        velocity = velocity.multiply(inertia, inertia, inertia);
-
-        entity.velocity.store(velocity);
+        // Only the part beyond the water surface travels at the reduced speed.
+        let (velocity, speed) = if let Some(t) = contact {
+            let drag = Self::WATER_INERTIA;
+            let scale = t + (1.0 - t) * drag;
+            (
+                initial.multiply(scale, scale, scale),
+                initial.multiply(drag, drag, drag),
+            )
+        } else {
+            (initial, initial)
+        };
+        entity.velocity.store(speed);
 
         // Update rotation based on velocity
         let len = velocity.horizontal_length();
@@ -696,12 +730,6 @@ impl EntityBase for ArrowEntity {
                 );
             }
         }
-
-        // Broadcast velocity update
-        let packet = CEntityVelocity::new(entity.entity_id.into(), velocity);
-
-        let chunk_pos = entity.chunk_pos.load();
-        world.broadcast_to_chunk(chunk_pos, &packet);
 
         // Check for collisions using raycasting
         let search_box = BoundingBox::new(
@@ -792,6 +820,18 @@ impl EntityBase for ArrowEntity {
                 }
             }
         }
+
+        if !self.in_ground.load(Ordering::Relaxed) && !entity.removed.load(Ordering::Relaxed) {
+            let mut next = entity.velocity.load();
+            if contact.is_none() {
+                let air = Self::AIR_INERTIA;
+                next = next.multiply(air, air, air);
+            }
+            next.y -= Self::GRAVITY;
+            entity.velocity.store(next);
+            let packet = CEntityVelocity::new(entity.entity_id.into(), next);
+            world.broadcast_to_chunk(entity.chunk_pos.load(), &packet);
+        }
     }
 
     #[allow(clippy::too_many_lines)]
@@ -860,7 +900,10 @@ impl EntityBase for ArrowEntity {
                 entity.velocity.store(Vector3::new(0.0, 0.0, 0.0));
 
                 // Notify client that arrow is in ground
-                entity.set_synced_data(windy_server_data::tracked_data::abstract_arrow::IN_GROUND, true);
+                entity.set_synced_data(
+                    windy_server_data::tracked_data::abstract_arrow::IN_GROUND,
+                    true,
+                );
 
                 // Play sound with vanilla pitch formula
                 let sound_pitch = 1.2 / (rand::random::<f32>() * 0.2 + 0.9);
@@ -905,8 +948,8 @@ impl EntityBase for ArrowEntity {
                     damage = damage.saturating_add(bonus);
                 }
 
-                let is_enderman =
-                    target.get_entity().entity_type == &windy_server_data::entity::EntityType::ENDERMAN;
+                let is_enderman = target.get_entity().entity_type
+                    == &windy_server_data::entity::EntityType::ENDERMAN;
                 let is_on_fire = entity.is_on_fire() || self.is_flame.load(Ordering::Relaxed);
                 if is_on_fire && !is_enderman {
                     target.get_entity().set_on_fire_for(5.0);
