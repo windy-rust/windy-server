@@ -72,6 +72,8 @@ pub async fn run(options: DedicatedServerOptions) {
         }
     }
 
+    let banner_shown = crate::banner::try_print(&config.advanced.logging);
+
     info!(
         "{}",
         TextComponent::text(format!(
@@ -111,7 +113,9 @@ pub async fn run(options: DedicatedServerOptions) {
             "windy-server is running an unoptimized debug build. Do not use this build for performance testing; run `cargo run --release` or use a release binary."
         );
     }
-    print_support_links_and_warning();
+    if !banner_shown {
+        print_support_links_and_warning();
+    }
 
     let wasm_loader = Arc::new(WasmPluginLoader::new(
         config.advanced.plugins.verify_signatures,
