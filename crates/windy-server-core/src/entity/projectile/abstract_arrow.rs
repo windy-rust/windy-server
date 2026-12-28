@@ -242,17 +242,41 @@ pub fn tick<A: AbstractArrow + ?Sized>(arrow: &A, caller: &dyn EntityBase, serve
     }
     flight.in_ground_time.store(0, Ordering::Relaxed);
     let in_water = entity.touching_water.load(Ordering::Relaxed);
-    if in_water {
-        entity
-            .velocity
-            .store(entity.velocity.load() * arrow.water_inertia());
-    }
+    let start_pos = entity.pos.load();
+    let initial = entity.velocity.load();
+    let contact = if in_water {
+        Some(0.0)
+    } else {
+        super::water::first_contact(
+            [start_pos.x, start_pos.y, start_pos.z],
+            [initial.x, initial.y, initial.z],
+            |[x, y, z]| {
+                use windy_server_data::fluid::Fluid;
+                let pos = windy_server_util::math::position::BlockPos::new(x, y, z);
+                let (fluid, state) = world.get_fluid_and_fluid_state(&pos);
+                fluid
+                    .matches_type(&Fluid::WATER)
+                    .then(|| f64::from(world.get_fluid_height(&pos, fluid, &state)))
+            },
+        )
+    };
+    // Only the part beyond the water surface travels at the reduced speed.
+    let (movement, speed) = if let Some(t) = contact {
+        let drag = arrow.water_inertia();
+        let scale = t + (1.0 - t) * drag;
+        (
+            initial.multiply(scale, scale, scale),
+            initial.multiply(drag, drag, drag),
+        )
+    } else {
+        (initial, initial)
+    };
+    entity.velocity.store(speed);
 
     super::update_rotation(entity, !physics);
     arrow.owner().tick(entity);
 
-    let original = entity.pos.load();
-    let movement = entity.velocity.load();
+    let original = start_pos;
     if physics {
         let block_hit = world.clip_including_border(&ClipContext::new(
             original,
@@ -266,7 +290,7 @@ pub fn tick<A: AbstractArrow + ?Sized>(arrow: &A, caller: &dyn EntityBase, serve
         entity.tick_block_collisions(caller);
     }
 
-    if !in_water {
+    if contact.is_none() {
         entity.velocity.store(entity.velocity.load() * AIR_INERTIA);
     }
     if physics && !flight.is_in_ground() {
