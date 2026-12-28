@@ -33,7 +33,19 @@ impl ItemBehaviour for FishingRodItem {
         let bobber_id = player.fishing_bobber.load(Ordering::Relaxed);
         let rod = player.inventory().get_stack_in_hand(hand);
 
-        if bobber_id == -1 {
+        // A removed hook (e.g. after changing worlds) must not consume the next cast.
+        let has_hook = bobber_id != -1
+            && player
+                .world()
+                .get_entity_by_id(bobber_id)
+                .is_some_and(|hook| {
+                    let entity = hook.get_entity();
+                    !entity.removed.load(Ordering::Relaxed)
+                        && entity.entity_type == &EntityType::FISHING_BOBBER
+                        && entity.data.load(Ordering::Relaxed)
+                            == player.living_entity.entity.entity_id
+                });
+        if !has_hook {
             // Cast
             world.play_sound_fine(
                 Sound::EntityFishingBobberThrow,
@@ -52,7 +64,7 @@ impl ItemBehaviour for FishingRodItem {
             let x_angle = -pitch.to_radians();
             let y_cos = y_angle.cos();
             let y_sin = y_angle.sin();
-            let x_cos = -x_angle.cos();
+            let x_cos = -x_angle.cos().max(f32::EPSILON);
             let x_sin = x_angle.sin();
             let spawn_pos = Vector3::new(
                 player_pos.x - f64::from(y_sin) * 0.3,
@@ -61,7 +73,6 @@ impl ItemBehaviour for FishingRodItem {
             );
             let bobber_entity = Entity::new(world.clone(), spawn_pos, &EntityType::FISHING_BOBBER);
             let bobber = FishingBobberEntity::new_with_rod(bobber_entity, player, time_reduction);
-            bobber.entity.pos.store(spawn_pos);
 
             let dir = Vector3::new(
                 f64::from(-y_sin),
@@ -76,13 +87,22 @@ impl ItemBehaviour for FishingRodItem {
                 0.6 / dist + triangle(),
             );
             bobber.entity.velocity.store(velocity);
+            bobber.entity.set_pos(spawn_pos);
+            bobber.entity.set_rotation(
+                velocity.x.atan2(velocity.z).to_degrees() as f32,
+                velocity.y.atan2(velocity.horizontal_length()).to_degrees() as f32,
+            );
+            bobber.entity.update_last_pos();
 
             player
                 .fishing_bobber
                 .store(bobber.entity.entity_id, Ordering::Relaxed);
 
             let bobber_arc: Arc<FishingBobberEntity> = Arc::new(bobber);
-            world.spawn_entity(bobber_arc);
+            if !world.spawn_entity(bobber_arc) {
+                player.fishing_bobber.store(-1, Ordering::Relaxed);
+                return;
+            }
 
             player.increment_stat(StatisticCategory::Used, i32::from(item.id), 1);
         } else {
