@@ -2,7 +2,7 @@ use crate::entity::player::Player;
 use base64::{Engine as _, engine::general_purpose};
 use core::error;
 use std::{fs, path::Path};
-use tracing::{debug, info, warn};
+use tracing::warn;
 use uuid::Uuid;
 use windy_server_config::BasicConfiguration;
 use windy_server_data::packet::{CURRENT_MC_VERSION, LOWEST_SUPPORTED_MC_VERSION};
@@ -12,18 +12,15 @@ use windy_server_protocol::{
 };
 use windy_server_util::text::TextComponent;
 
-const DEFAULT_ICON: &[u8] = include_bytes!("../../../../assets/default_icon.png");
 const MAX_SAMPLE_PLAYERS: usize = 12;
 
 fn load_icon_from_file<P: AsRef<Path>>(path: P) -> Result<String, Box<dyn error::Error>> {
     let buf = fs::read(path)?;
-    if buf.len() >= 24 {
-        let width = u32::from_be_bytes([buf[16], buf[17], buf[18], buf[19]]);
-        let height = u32::from_be_bytes([buf[20], buf[21], buf[22], buf[23]]);
-
-        if width != 64 || height != 64 {
-            return Err("Invalid favicon dimensions (must be 64x64)".into());
-        }
+    if buf.len() < 24 || !buf.starts_with(b"\x89PNG\r\n\x1a\n") || &buf[12..16] != b"IHDR" {
+        return Err("Invalid favicon PNG header".into());
+    }
+    if buf[16..20] != 64_u32.to_be_bytes() || buf[20..24] != 64_u32.to_be_bytes() {
+        return Err("Invalid favicon dimensions (must be 64x64)".into());
     }
     Ok(load_icon_from_bytes(&buf))
 }
@@ -159,45 +156,14 @@ impl CachedStatus {
         max_players: u32,
     ) -> StatusResponse {
         let favicon = if config.use_favicon {
-            config.favicon_path.as_ref().map_or_else(
-                || {
-                    debug!("Loading default icon");
-
-                    // Attempt to load default icon
-                    Some(load_icon_from_bytes(DEFAULT_ICON))
-                },
-                |icon_path| {
-                    if !std::path::Path::new(icon_path)
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
-                    {
-                        warn!("Favicon is not a PNG-image, using default.");
-                        return Some(load_icon_from_bytes(DEFAULT_ICON));
-                    }
-                    debug!("Attempting to load server favicon from '{icon_path}'");
-
-                    match load_icon_from_file(icon_path) {
-                        Ok(icon) => Some(icon),
-                        Err(e) => {
-                            let error_message = e.downcast_ref::<std::io::Error>().map_or_else(
-                                || format!("other error: {e}; using default."),
-                                |io_err| {
-                                    if io_err.kind() == std::io::ErrorKind::NotFound {
-                                        "not found; using default.".to_string()
-                                    } else {
-                                        format!("I/O error: {io_err}; using default.")
-                                    }
-                                },
-                            );
-                            warn!("Failed to load favicon from '{icon_path}': {error_message}");
-
-                            Some(load_icon_from_bytes(DEFAULT_ICON))
-                        }
-                    }
-                },
-            )
+            config.favicon_path.as_deref().and_then(|path| {
+                load_icon_from_file(path)
+                    .map_err(|error| {
+                        warn!("Failed to load favicon from '{path}': {error}");
+                    })
+                    .ok()
+            })
         } else {
-            info!("Favicon usage is disabled.");
             None
         };
 
