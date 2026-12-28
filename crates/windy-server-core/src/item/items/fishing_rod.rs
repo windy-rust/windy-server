@@ -11,6 +11,8 @@ use windy_server_data::item::Item;
 use windy_server_data::sound::{Sound, SoundCategory};
 use windy_server_util::Hand;
 
+use windy_server_util::math::vector3::Vector3;
+
 pub struct FishingRodItem;
 
 impl ItemMetadata for FishingRodItem {
@@ -29,15 +31,27 @@ impl ItemBehaviour for FishingRodItem {
         &self,
         _item: &Item,
         player: &Player,
-        _yaw: f32,
-        _pitch: f32,
+        yaw: f32,
+        pitch: f32,
         hand: Hand,
     ) {
         let world = player.world();
         let bobber_id = player.fishing_bobber.load(Ordering::Relaxed);
         let rod = player.inventory().get_stack_in_hand(hand);
 
-        if bobber_id == -1 {
+        // A removed hook (e.g. after changing worlds) must not consume the next cast.
+        let has_hook = bobber_id != -1
+            && player
+                .world()
+                .get_entity_by_id(bobber_id)
+                .is_some_and(|hook| {
+                    let entity = hook.get_entity();
+                    !entity.removed.load(Ordering::Relaxed)
+                        && entity.entity_type == &EntityType::FISHING_BOBBER
+                        && entity.data.load(Ordering::Relaxed)
+                            == player.living_entity.entity.entity_id
+                });
+        if !has_hook {
             // Cast
             world.play_sound(
                 Sound::EntityFishingBobberThrow,
@@ -49,25 +63,50 @@ impl ItemBehaviour for FishingRodItem {
                 (crate::enchantment::helper::EnchantmentHelper::modify_fishing_time_reduction(
                     &rod, 0.0,
                 ) * 20.0) as i32;
-            let bobber_entity = Entity::new(
-                world.clone(),
-                player.position(),
-                &EntityType::FISHING_BOBBER,
+            let player_pos = player.position();
+            let y_angle = -yaw.to_radians() - std::f32::consts::PI;
+            let x_angle = -pitch.to_radians();
+            let y_cos = y_angle.cos();
+            let y_sin = y_angle.sin();
+            let x_cos = -x_angle.cos().max(f32::EPSILON);
+            let x_sin = x_angle.sin();
+            let spawn_pos = Vector3::new(
+                player_pos.x - f64::from(y_sin) * 0.3,
+                player.eye_position().y,
+                player_pos.z - f64::from(y_cos) * 0.3,
             );
+            let bobber_entity = Entity::new(world.clone(), spawn_pos, &EntityType::FISHING_BOBBER);
             let bobber = FishingBobberEntity::new_with_rod(bobber_entity, player, time_reduction);
 
-            let look_vec = player.living_entity.get_looking_vector();
-            bobber
-                .entity
-                .velocity
-                .store(look_vec.multiply(1.5, 1.5, 1.5));
+            let dir = Vector3::new(
+                f64::from(-y_sin),
+                f64::from((-(x_sin / x_cos)).clamp(-5.0, 5.0)),
+                f64::from(-y_cos),
+            );
+            let dist = dir.length();
+            let triangle = || 0.5 + 0.010_336_5 * (rand::random::<f64>() - rand::random::<f64>());
+            let velocity = dir.multiply(
+                0.6 / dist + triangle(),
+                0.6 / dist + triangle(),
+                0.6 / dist + triangle(),
+            );
+            bobber.entity.velocity.store(velocity);
+            bobber.entity.set_pos(spawn_pos);
+            bobber.entity.set_rotation(
+                velocity.x.atan2(velocity.z).to_degrees() as f32,
+                velocity.y.atan2(velocity.horizontal_length()).to_degrees() as f32,
+            );
+            bobber.entity.update_last_pos();
 
             player
                 .fishing_bobber
                 .store(bobber.entity.entity_id, Ordering::Relaxed);
 
             let bobber_arc: Arc<FishingBobberEntity> = Arc::new(bobber);
-            world.spawn_entity(bobber_arc);
+            if !world.spawn_entity(bobber_arc) {
+                player.fishing_bobber.store(-1, Ordering::Relaxed);
+                return;
+            }
         } else {
             // Reel in
             let mut dmg = 0;
