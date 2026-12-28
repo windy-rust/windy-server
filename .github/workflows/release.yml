@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag with a prepared draft
+        description: Existing release tag
         required: true
         type: string
       commit:
@@ -13,9 +13,13 @@ on:
         required: true
         type: string
       draft:
-        description: Numeric release draft ID
+        description: Numeric GitHub release ID
         required: true
         type: string
+      replace:
+        description: Replace binaries on an existing published release
+        type: boolean
+        default: false
       latest:
         description: Mark as the latest stable version
         type: boolean
@@ -58,6 +62,17 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           rustup toolchain install stable --profile minimal --no-self-update
           rustc --version
+      - name: Test water crossings
+        shell: bash
+        run: |
+          src=crates/windy-server-core/src/entity/projectile/water.rs
+          if [[ ! -f "$src" ]]; then src=crates/windy-server/src/entity/projectile/water.rs; fi
+          if [[ -f "$src" ]]; then
+            cp "$src" "$RUNNER_TEMP/water.rs"
+            echo 'mod water;' > "$RUNNER_TEMP/flight.rs"
+            rustc --edition 2024 --test "$RUNNER_TEMP/flight.rs" -o "$RUNNER_TEMP/flight.exe"
+            "$RUNNER_TEMP/flight.exe"
+          fi
       - name: Compile the server
         run: cargo build --locked --release --package windy-server --bin windy-server
       - name: Collect executable
@@ -92,6 +107,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           EXPECTED: ${{ inputs.commit }}
           DRAFT: ${{ inputs.draft }}
+          REPLACE: ${{ inputs.replace }}
           LATEST: ${{ inputs.latest }}
         run: |
           set -euo pipefail
@@ -99,16 +115,49 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$EXPECTED"
           release="$repo/releases/$DRAFT"
-          gh api "$release" | jq -e --arg tag "$TAG" '.draft and .tag_name == $tag and (.assets | length == 0)'
           linux=windy-server-X64-Linux
           windows=windy-server-X64-Windows.exe
           file "$linux" | grep -E 'ELF 64-bit.*x86-64'
           file "$windows" | grep -E 'PE32\+.*x86-64'
           sha256sum "$linux" "$windows" > checksums.sha256
-          gh release upload "$TAG" "$linux" "$windows" checksums.sha256 --repo "$GITHUB_REPOSITORY"
-          gh api "$release" > "$RUNNER_TEMP/release.json"
-          for name in "$linux" "$windows" checksums.sha256; do
-            expected="sha256:$(sha256sum "$name" | cut -d' ' -f1)"
-            jq -e --arg name "$name" --arg digest "$expected" 'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' "$RUNNER_TEMP/release.json"
-          done
-          gh api --method PATCH "$release" -F draft=false -f tag_name="$TAG" -f make_latest="$LATEST" --jq .html_url
+          names=("$linux" "$windows" checksums.sha256)
+          suffix=""
+          if [[ "$REPLACE" == true ]]; then
+            gh api "$release" > "$RUNNER_TEMP/old.json"
+            jq -e --arg tag "$TAG" --arg linux "$linux" --arg win "$windows" '
+              .tag_name == $tag and (.draft | not) and (.immutable | not) and
+              ([.assets[].name] | sort) == ([$linux, $win, "checksums.sha256"] | sort)
+            ' "$RUNNER_TEMP/old.json"
+            suffix=".new-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            for name in "${names[@]}"; do cp "$name" "$name$suffix"; done
+          else
+            gh api "$release" | jq -e --arg tag "$TAG" '.draft and .tag_name == $tag and (.assets | length == 0)'
+          fi
+          gh release upload "$TAG" "$linux$suffix" "$windows$suffix" "checksums.sha256$suffix" --repo "$GITHUB_REPOSITORY"
+          verify() {
+            gh api "$release" > "$RUNNER_TEMP/release.json"
+            for name in "${names[@]}"; do
+              expected="sha256:$(sha256sum "$name" | cut -d' ' -f1)"
+              jq -e --arg name "$name$1" --arg digest "$expected" 'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' "$RUNNER_TEMP/release.json"
+            done
+          }
+          verify "$suffix"
+          if [[ "$REPLACE" == true ]]; then
+            test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$EXPECTED"
+            assets="$repo/releases/assets"
+            for name in "${names[@]}"; do
+              old=$(jq -er --arg n "$name" '.assets[] | select(.name == $n) | .id' "$RUNNER_TEMP/old.json")
+              new=$(jq -er --arg n "$name$suffix" '.assets[] | select(.name == $n) | .id' "$RUNNER_TEMP/release.json")
+              gh api -X PATCH "$assets/$old" -f name="$name.previous-$GITHUB_RUN_ID" --silent
+              if ! gh api -X PATCH "$assets/$new" -f name="$name" --silent; then
+                gh api -X PATCH "$assets/$old" -f name="$name" --silent
+                exit 1
+              fi
+            done
+            verify ""
+            for id in $(jq -r '.assets[].id' "$RUNNER_TEMP/old.json"); do
+              gh api -X DELETE "$assets/$id" --silent
+            done
+          else
+            gh api --method PATCH "$release" -F draft=false -f tag_name="$TAG" -f make_latest="$LATEST" --jq .html_url
+          fi
