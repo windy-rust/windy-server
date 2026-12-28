@@ -28,7 +28,3 @@ cargo test --locked -p windy-server-core --lib -- projectile::water:: projectile
 ```
 
 Если тесту нужна структура в мире или тестовый сценарий, см. [Создание GameTest](https://github.com/windy-rust/windy-server/blob/main/INTEGRATION_TESTING.md). Укажите команду и результат проверки в описании пул-реквеста.
-
-## Изменение документации
-
-[Конфигурация Git Sync](https://github.com/windy-rust/windy-server/blob/main/.gitbook.yaml) указывает на `docs/`. Обновляйте страницы на обоих языках, добавляйте новые главы в `docs/SUMMARY.md` и используйте относительные ссылки внутри руководства. Изображения хранятся в `docs/.gitbook/assets/`.
